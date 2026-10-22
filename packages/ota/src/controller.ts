@@ -1,0 +1,186 @@
+import {MINI_APP_DEV_PORTS, MINI_APP_EXPOSED_MODULE, ROUTES, pickEntry, type MiniAppName, type OtaManifest, type OtaPlatform} from '@threed/contracts';
+import {
+  createAppAsyncThunk,
+  otaSyncFinished,
+  otaSyncStarted,
+  remoteFailed,
+  remoteLoaded,
+  remoteLoading,
+  remoteRegistered,
+  type RootState,
+} from '@threed/store';
+import type {FederationRuntime} from './runtime';
+
+export interface OtaControllerOptions {
+  runtime: FederationRuntime;
+  platform: OtaPlatform;
+  /** Version of the native shell binary (e.g. from DeviceInfo / app.json). */
+  hostVersion: string;
+  apps: readonly MiniAppName[];
+  /** In dev, mini apps come from their rspack dev servers instead of the gateway. */
+  useDevServers: boolean;
+  devHost?: string;
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  manifestTimeoutMs?: number;
+}
+
+export type MiniAppModule = {default: React.ComponentType<Record<string, unknown>>};
+
+export interface SyncResult {
+  source: 'dev' | 'manifest' | 'cache' | 'none';
+  registered: Record<string, string>;
+  error?: string;
+}
+
+export function devEntry(app: MiniAppName, platform: OtaPlatform, host = 'localhost'): string {
+  return `http://${host}:${MINI_APP_DEV_PORTS[app]}/${platform}/mf-manifest.json`;
+}
+
+/**
+ * Owns the OTA lifecycle for mini apps:
+ *  1. sync()      — fetch the manifest from the Mac gateway, choose a version per
+ *                   app (skipping versions that already crashed on this device),
+ *                   register it with the Module Federation runtime.
+ *  2. load(app)   — loadRemote('<app>/App'); on failure, blacklist the version,
+ *                   re-register the next fallback and retry once (auto-rollback).
+ */
+export function createOtaController(opts: OtaControllerOptions) {
+  const fetchImpl = opts.fetch ?? ((input: string, init?: RequestInit) => fetch(input, init));
+  const loading = new Map<string, Promise<MiniAppModule>>();
+  let lastManifest: OtaManifest | null = null;
+
+  const register = (app: string, version: string, entry: string, dispatch: (a: unknown) => unknown) => {
+    opts.runtime.registerRemotes([{name: app, entry}], {force: true});
+    dispatch(remoteRegistered({app, version, entry}));
+  };
+
+  async function fetchManifest(state: RootState): Promise<OtaManifest> {
+    const base = state.connection.gatewayUrl;
+    if (!base) throw new Error('No gateway configured');
+    const query = `platform=${opts.platform}&host=${encodeURIComponent(opts.hostVersion)}&device=${encodeURIComponent(state.user.deviceId)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), opts.manifestTimeoutMs ?? 3000);
+    try {
+      const res = await fetchImpl(`${base}${ROUTES.otaManifest}?${query}`, {signal: controller.signal});
+      if (!res.ok) throw new Error(`Manifest HTTP ${res.status}`);
+      const manifest = (await res.json()) as OtaManifest;
+      if (manifest?.schema !== 1 || typeof manifest.apps !== 'object') throw new Error('Invalid OTA manifest');
+      return manifest;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  let syncInFlight: Promise<void> | null = null;
+
+  const sync = createAppAsyncThunk('ota/sync', async (_: void, api): Promise<SyncResult> => {
+    let done: () => void = () => {};
+    syncInFlight = new Promise<void>(resolve => (done = resolve));
+    try {
+      return await runSync(api.getState, api.dispatch);
+    } finally {
+      done();
+      syncInFlight = null;
+    }
+  });
+
+  async function runSync(getState: () => RootState, dispatch: (a: any) => any): Promise<SyncResult> {
+    dispatch(otaSyncStarted());
+    const registered: Record<string, string> = {};
+    const at = () => new Date().toISOString();
+
+    if (opts.useDevServers) {
+      for (const app of opts.apps) {
+        register(app, 'dev', devEntry(app, opts.platform, opts.devHost), dispatch);
+        registered[app] = 'dev';
+      }
+      dispatch(otaSyncFinished({at: at()}));
+      return {source: 'dev', registered};
+    }
+
+    try {
+      const manifest = await fetchManifest(getState());
+      lastManifest = manifest;
+      for (const app of opts.apps) {
+        const entry = manifest.apps[app];
+        if (!entry) continue;
+        const chosen = pickEntry(entry, getState().ota.badVersions[app] ?? []);
+        if (!chosen) continue;
+        register(app, chosen.version, chosen.entry, dispatch);
+        registered[app] = chosen.version;
+      }
+      dispatch(otaSyncFinished({at: at()}));
+      return {source: 'manifest', registered};
+    } catch (e) {
+      // Offline launch: reuse the last versions we registered (ScriptManager has
+      // the signed bundles cached on disk), unless they are known-bad.
+      const message = e instanceof Error ? e.message : String(e);
+      const state = getState();
+      for (const app of opts.apps) {
+        const saved = state.ota.apps[app];
+        const bad = state.ota.badVersions[app] ?? [];
+        if (saved?.entry && saved.version && !bad.includes(saved.version)) {
+          register(app, saved.version, saved.entry, dispatch);
+          registered[app] = saved.version;
+        }
+      }
+      dispatch(otaSyncFinished({at: at(), error: message}));
+      return {source: Object.keys(registered).length ? 'cache' : 'none', registered, error: message};
+    }
+  }
+
+  async function loadOnce(app: string): Promise<MiniAppModule> {
+    const mod = await opts.runtime.loadRemote<MiniAppModule>(`${app}/${MINI_APP_EXPOSED_MODULE.replace('./', '')}`);
+    if (!mod || (typeof mod.default !== 'function' && typeof mod.default !== 'object')) {
+      throw new Error(`Mini app "${app}" did not expose a default component`);
+    }
+    return mod;
+  }
+
+  /** Marks a version bad and registers the next fallback; returns false when none is left. */
+  const rollback = createAppAsyncThunk(
+    'ota/rollback',
+    async ({app, error}: {app: string; error: string}, {getState, dispatch}) => {
+      const version = getState().ota.apps[app]?.version ?? null;
+      dispatch(remoteFailed({app, version, error}));
+      loading.delete(app);
+      const manifestApp = lastManifest?.apps[app];
+      if (!manifestApp || opts.useDevServers) return false;
+      const next = pickEntry(manifestApp, getState().ota.badVersions[app] ?? []);
+      if (!next) return false;
+      register(app, next.version, next.entry, dispatch);
+      return true;
+    },
+  );
+
+  const load = createAppAsyncThunk('ota/load', async (app: string, {dispatch, getState}) => {
+    const existing = loading.get(app);
+    if (existing) return existing;
+    // Opening a tab while the splash's OTA sync is still running: wait for it.
+    if (!getState().ota.apps[app]?.entry && syncInFlight) await syncInFlight;
+    if (!getState().ota.apps[app]?.entry) throw new Error(`"${app}" is not available yet — connect to your Mac to download it.`);
+    dispatch(remoteLoading({app}));
+    const attempt = loadOnce(app)
+      .catch(async firstError => {
+        const message = firstError instanceof Error ? firstError.message : String(firstError);
+        const rolledBack = await dispatch(rollback({app, error: message})).unwrap();
+        if (!rolledBack) throw firstError;
+        dispatch(remoteLoading({app}));
+        return loadOnce(app);
+      })
+      .then(mod => {
+        dispatch(remoteLoaded({app}));
+        return mod;
+      })
+      .catch(error => {
+        loading.delete(app);
+        throw error;
+      });
+    loading.set(app, attempt);
+    return attempt;
+  });
+
+  return {sync, load, rollback, getLastManifest: () => lastManifest, options: opts};
+}
+
+export type OtaController = ReturnType<typeof createOtaController>;

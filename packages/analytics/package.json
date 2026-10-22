@@ -1,0 +1,25 @@
+{
+  "name": "@threed/analytics",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tracking facade: Firebase Analytics + Datadog RUM behind one API.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "react-native": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "jest --config ../../jest.config.js --selectProjects analytics"
+  },
+  "peerDependencies": {
+    "@react-native-firebase/analytics": "*",
+    "@react-native-firebase/app": "*",
+    "@datadog/mobile-react-native": "*",
+    "@datadog/mobile-react-navigation": "*",
+    "@reduxjs/toolkit": "*",
+    "react": "*"
+  },
+  "dependencies": {
+    "@threed/store": "workspace:*",
+    "@threed/contracts": "workspace:*"
+  }
+}

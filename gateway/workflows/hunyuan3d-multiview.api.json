@@ -1,0 +1,39 @@
+{
+  "54": {
+    "class_type": "ImageOnlyCheckpointLoader",
+    "inputs": {"ckpt_name": "hunyuan3d-dit-v2-mv-turbo_fp16.safetensors"},
+    "_meta": {"title": "Hunyuan3D multi-view checkpoint (override with COMFYUI_MV_CHECKPOINT)"}
+  },
+  "56": {"class_type": "LoadImage", "inputs": {"image": "front.png"}, "_meta": {"title": "THREED_INPUT_FRONT"}},
+  "57": {"class_type": "LoadImage", "inputs": {"image": "left.png"}, "_meta": {"title": "THREED_INPUT_LEFT"}},
+  "58": {"class_type": "LoadImage", "inputs": {"image": "back.png"}, "_meta": {"title": "THREED_INPUT_BACK"}},
+  "59": {"class_type": "LoadImage", "inputs": {"image": "right.png"}, "_meta": {"title": "THREED_INPUT_RIGHT"}},
+  "51": {"class_type": "CLIPVisionEncode", "inputs": {"clip_vision": ["54", 1], "image": ["56", 0], "crop": "none"}},
+  "52": {"class_type": "CLIPVisionEncode", "inputs": {"clip_vision": ["54", 1], "image": ["57", 0], "crop": "none"}},
+  "53": {"class_type": "CLIPVisionEncode", "inputs": {"clip_vision": ["54", 1], "image": ["58", 0], "crop": "none"}},
+  "55": {"class_type": "CLIPVisionEncode", "inputs": {"clip_vision": ["54", 1], "image": ["59", 0], "crop": "none"}},
+  "80": {
+    "class_type": "Hunyuan3Dv2ConditioningMultiView",
+    "inputs": {"front": ["51", 0], "left": ["52", 0], "back": ["53", 0], "right": ["55", 0]}
+  },
+  "66": {"class_type": "EmptyLatentHunyuan3Dv2", "inputs": {"resolution": 3072, "batch_size": 1}},
+  "70": {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["54", 0], "shift": 1.0}},
+  "3": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["70", 0],
+      "positive": ["80", 0],
+      "negative": ["80", 1],
+      "latent_image": ["66", 0],
+      "seed": 42,
+      "steps": 20,
+      "cfg": 5.0,
+      "sampler_name": "euler",
+      "scheduler": "normal",
+      "denoise": 1.0
+    }
+  },
+  "61": {"class_type": "VAEDecodeHunyuan3D", "inputs": {"samples": ["3", 0], "vae": ["54", 2], "num_chunks": 8000, "octree_resolution": 256}},
+  "81": {"class_type": "VoxelToMesh", "inputs": {"voxel": ["61", 0], "algorithm": "surface net", "threshold": 0.6}},
+  "82": {"class_type": "SaveGLB", "inputs": {"mesh": ["81", 0], "filename_prefix": "threed/ComfyUI"}, "_meta": {"title": "THREED_OUTPUT"}}
+}

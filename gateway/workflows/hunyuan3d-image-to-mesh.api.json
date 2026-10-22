@@ -1,0 +1,56 @@
+{
+  "54": {
+    "class_type": "ImageOnlyCheckpointLoader",
+    "inputs": {"ckpt_name": "hunyuan3d-dit-v2-mini_fp16.safetensors"},
+    "_meta": {"title": "Hunyuan3D checkpoint (override with COMFYUI_CHECKPOINT)"}
+  },
+  "56": {
+    "class_type": "LoadImage",
+    "inputs": {"image": "example.png"},
+    "_meta": {"title": "THREED_INPUT"}
+  },
+  "51": {
+    "class_type": "CLIPVisionEncode",
+    "inputs": {"clip_vision": ["54", 1], "image": ["56", 0], "crop": "none"}
+  },
+  "80": {
+    "class_type": "Hunyuan3Dv2Conditioning",
+    "inputs": {"clip_vision_output": ["51", 0]}
+  },
+  "66": {
+    "class_type": "EmptyLatentHunyuan3Dv2",
+    "inputs": {"resolution": 512, "batch_size": 1}
+  },
+  "70": {
+    "class_type": "ModelSamplingAuraFlow",
+    "inputs": {"model": ["54", 0], "shift": 1.0}
+  },
+  "3": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["70", 0],
+      "positive": ["80", 0],
+      "negative": ["80", 1],
+      "latent_image": ["66", 0],
+      "seed": 42,
+      "steps": 20,
+      "cfg": 5.0,
+      "sampler_name": "euler",
+      "scheduler": "normal",
+      "denoise": 1.0
+    }
+  },
+  "61": {
+    "class_type": "VAEDecodeHunyuan3D",
+    "inputs": {"samples": ["3", 0], "vae": ["54", 2], "num_chunks": 8000, "octree_resolution": 256}
+  },
+  "81": {
+    "class_type": "VoxelToMesh",
+    "inputs": {"voxel": ["61", 0], "algorithm": "surface net", "threshold": 0.6}
+  },
+  "82": {
+    "class_type": "SaveGLB",
+    "inputs": {"mesh": ["81", 0], "filename_prefix": "threed/ComfyUI"},
+    "_meta": {"title": "THREED_OUTPUT"}
+  }
+}

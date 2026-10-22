@@ -1,0 +1,27 @@
+{
+  "name": "@threed/ota",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Over-the-air updates for Re.Pack Module Federation mini apps (manifest, rollout, signature checks, rollback).",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "react-native": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "jest --config ../../jest.config.js --selectProjects ota"
+  },
+  "peerDependencies": {
+    "@callstack/repack": "*",
+    "@module-federation/enhanced": "*",
+    "@reduxjs/toolkit": "*",
+    "react": "*",
+    "react-native": "*",
+    "react-redux": "*"
+  },
+  "dependencies": {
+    "@threed/store": "workspace:*",
+    "@threed/contracts": "workspace:*",
+    "@threed/ui": "workspace:*",
+    "@threed/theme": "workspace:*"
+  }
+}

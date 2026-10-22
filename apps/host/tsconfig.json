@@ -1,0 +1,4 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": ["src", "specs", "index.js", "*.d.ts", "__tests__", "__mocks__"]
+}

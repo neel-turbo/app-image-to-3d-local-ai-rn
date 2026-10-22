@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-feature android:name="android.hardware.camera" android:required="false" />
+  <application>
+    <!-- Ask Google Play to install ML Kit's subject segmentation model with the app,
+         so the first photo is cut out without waiting for a download. -->
+    <meta-data
+      android:name="com.google.mlkit.vision.DEPENDENCIES"
+      android:value="subject_segment" />
+  </application>
+</manifest>

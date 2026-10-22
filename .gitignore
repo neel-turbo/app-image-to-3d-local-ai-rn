@@ -1,0 +1,81 @@
+# ── Dependencies ────────────────────────────────────────────────
+node_modules/
+.pnpm-store/
+apps/host/vendor/bundle/
+.bundle/
+
+# ── Build output ────────────────────────────────────────────────
+build/
+.build/
+dist/
+*.tsbuildinfo
+coverage/
+packages/native-math/build/
+
+# ── Secrets & signing (never commit) ────────────────────────────
+# OTA code-signing private key (the .pub half is embedded in the app and is fine to share)
+code-signing.pem
+# Environment files with tokens (Datadog, custom URLs…)
+.env
+.env.*
+!.env.example
+# Release keystores, certificates, provisioning profiles
+*.keystore
+!apps/host/android/app/debug.keystore
+*.jks
+*.p12
+*.p8
+*.mobileprovision
+*.cer
+# Firebase config files (per-developer)
+apps/host/android/app/google-services.json
+apps/host/ios/ThreeD/GoogleService-Info.plist
+
+# ── iOS ─────────────────────────────────────────────────────────
+apps/host/ios/Pods/
+apps/host/ios/build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+# Machine-specific Node path for Xcode build phases
+apps/host/ios/.xcode.env.local
+
+# ── Android ─────────────────────────────────────────────────────
+**/android/.gradle/
+**/android/build/
+**/android/app/build/
+**/android/.cxx/
+**/android/app/.cxx/
+**/android/.kotlin/
+apps/host/android/local.properties
+*.hprof
+*.apk
+*.aab
+
+# ── Gateway runtime data ────────────────────────────────────────
+# Real captures, models and paired devices live in ~/ThreeD (outside the repo);
+# these are the in-repo variants used by mock mode and OTA publishing.
+gateway/.mock-data/
+gateway/ota/bundles/*
+!gateway/ota/bundles/.gitkeep
+
+# ── Tests ───────────────────────────────────────────────────────
+artifacts/
+.jest-cache/
+
+# ── Python (ComfyUI helpers, scripts) ───────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+
+# ── Editors, OS & tools ─────────────────────────────────────────
+.DS_Store
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.log
+.eslintcache
+node_modules

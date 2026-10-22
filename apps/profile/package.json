@@ -1,0 +1,64 @@
+{
+  "name": "@threed/profile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Profile mini app: name, gateway pairing, update + privacy settings.",
+  "scripts": {
+    "start": "react-native start --port 9001",
+    "bundle:android": "react-native bundle --platform android --entry-file index.js --dev false",
+    "bundle:ios": "react-native bundle --platform ios --entry-file index.js --dev false",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "jest --config ../../jest.config.js --selectProjects profile"
+  },
+  "dependencies": {
+    "@threed/theme": "workspace:*",
+    "@threed/ui": "workspace:*",
+    "@threed/store": "workspace:*",
+    "@threed/analytics": "workspace:*",
+    "@threed/local-link": "workspace:*",
+    "@threed/ota": "workspace:*",
+    "@threed/sdk": "workspace:*",
+    "@threed/contracts": "workspace:*",
+    "@threed/native-math": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "*",
+    "@react-navigation/native": "*",
+    "@react-navigation/native-stack": "*",
+    "@reduxjs/toolkit": "*",
+    "react-redux": "*"
+  },
+  "devDependencies": {
+    "@babel/core": "catalog:",
+    "@babel/plugin-syntax-typescript": "catalog:",
+    "@babel/preset-env": "catalog:",
+    "@babel/runtime": "catalog:",
+    "@callstack/repack": "catalog:",
+    "@react-native-community/cli": "catalog:",
+    "@react-native/babel-preset": "catalog:",
+    "@react-native/js-polyfills": "catalog:",
+    "@react-native/typescript-config": "catalog:",
+    "@rspack/core": "catalog:",
+    "@swc/helpers": "catalog:",
+    "@types/react": "catalog:",
+    "typescript": "catalog:",
+    "react": "catalog:",
+    "react-native": "catalog:",
+    "@react-navigation/native": "catalog:",
+    "@react-navigation/native-stack": "catalog:",
+    "@react-navigation/bottom-tabs": "catalog:",
+    "react-native-screens": "catalog:",
+    "react-native-safe-area-context": "catalog:",
+    "@reduxjs/toolkit": "catalog:",
+    "react-redux": "catalog:",
+    "@react-native-async-storage/async-storage": "catalog:",
+    "react-native-webview": "catalog:",
+    "@module-federation/enhanced": "catalog:"
+  },
+  "threed": {
+    "miniApp": true,
+    "devPort": 9001,
+    "minHostVersion": "1.0.0"
+  }
+}

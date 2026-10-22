@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Mac gateway runs on your home LAN over plain HTTP (no public certificate
+  exists for a 192.168.x.x address). Android cannot whitelist IP ranges, so
+  cleartext is allowed app-wide; the gateway itself is protected by a pairing
+  token and every OTA bundle is RSA code-signed (Re.Pack CodeSigningPlugin).
+  For hardened builds, put the gateway behind HTTPS (e.g. Tailscale/Caddy) and
+  set cleartextTrafficPermitted="false".
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

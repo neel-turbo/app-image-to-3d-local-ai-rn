@@ -1,0 +1,22 @@
+{
+  "name": "@threed/store",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Global Redux Toolkit store with lazily injected mini app slices.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "react-native": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "jest --config ../../jest.config.js --selectProjects store"
+  },
+  "peerDependencies": {
+    "@reduxjs/toolkit": "*",
+    "react-redux": "*",
+    "react": "*",
+    "@react-native-async-storage/async-storage": "*"
+  },
+  "dependencies": {
+    "@threed/contracts": "workspace:*"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@threed/local-link",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Client for the local Mac gateway (discovery, pairing, uploads, jobs, AI assist).",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "react-native": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "jest --config ../../jest.config.js --selectProjects local-link"
+  },
+  "peerDependencies": {
+    "react-native-zeroconf": "*",
+    "react": "*"
+  },
+  "dependencies": {
+    "@threed/store": "workspace:*",
+    "@threed/contracts": "workspace:*"
+  }
+}

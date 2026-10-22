@@ -1,0 +1,22 @@
+{
+  "extends": "@react-native/typescript-config",
+  "compilerOptions": {
+    "types": ["jest", "react-native"],
+    "lib": ["es2022", "esnext.promise"],
+    "noUncheckedIndexedAccess": false,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "paths": {
+      "@test/utils": ["./jest/test-utils.tsx"],
+      "@threed/contracts": ["./packages/contracts/src/index.ts"],
+      "@threed/theme": ["./packages/theme/src/index.ts"],
+      "@threed/ui": ["./packages/ui/src/index.ts"],
+      "@threed/store": ["./packages/store/src/index.ts"],
+      "@threed/analytics": ["./packages/analytics/src/index.ts"],
+      "@threed/ota": ["./packages/ota/src/index.ts"],
+      "@threed/local-link": ["./packages/local-link/src/index.ts"],
+      "@threed/native-math": ["./packages/native-math/src/index.ts"],
+      "@threed/native-vision": ["./packages/native-vision/src/index.ts"]
+    }
+  }
+}
