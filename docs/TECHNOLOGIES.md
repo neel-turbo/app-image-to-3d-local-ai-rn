@@ -64,7 +64,8 @@ Versions are pinned once for the whole repo in [`pnpm-workspace.yaml`](../pnpm-w
 | react-native-safe-area-context | 5.10.0 | Keeps content clear of notches and system bars. |
 | [Redux Toolkit](https://redux-toolkit.js.org) | 2.13.0 | One global store; mini apps inject their own slices when they load. |
 | React Redux | 9.3.0 | Connects screens to the store. |
-| [AsyncStorage](https://react-native-async-storage.github.io/async-storage/) | 3.1.1 | Saves settings, pairing token and state between launches. |
+| [AsyncStorage](https://react-native-async-storage.github.io/async-storage/) | 3.1.1 | Saves settings and state between launches. |
+| [react-native-keychain](https://github.com/oblador/react-native-keychain) | 11.0.0 | Keeps the pairing token in the iOS Keychain / Android Keystore. |
 
 ## Phone app: camera and on-device vision
 
@@ -133,16 +134,16 @@ The `gateway/` folder is a small Node.js server that runs on your Mac.
 |---|---|---|
 | [Node.js](https://nodejs.org) | 22.13+ or 24.3+ | Runtime. |
 | [tsx](https://tsx.is) | 4.23 | Runs TypeScript directly, with watch mode in development. |
-| [Fastify](https://fastify.dev) | 5.12.7 | HTTP API (pairing, uploads, jobs, models, OTA). |
-| @fastify/multipart | 10.1.3 | Photo uploads. |
-| @fastify/static | 10.1.6 | Serves models, the viewer page and OTA bundles. |
-| @fastify/websocket + ws | 11.3.4 / 8.22.0 | Live job progress to the phone. |
+| [Fastify](https://fastify.dev) | 5.12.10 | HTTP API (pairing, uploads, jobs, models, OTA). |
+| @fastify/multipart | 10.1.10 | Photo uploads. |
+| @fastify/static | 11.0.0 | Serves models, the viewer page and OTA bundles. |
+| @fastify/websocket + ws | 11.3.8 / 8.23.4 | Live job progress to the phone. |
 | [bonjour-service](https://github.com/onlxltd/bonjour-service) | 1.4.4 | Advertises the Mac as `_threed._tcp` so phones find it on Wi-Fi. |
 | [obj2gltf](https://github.com/CesiumGS/obj2gltf) | 3.2.0 | Converts Object Capture's OBJ output to `.glb`. |
 | macOS `sips` | built in | Shrinks large textures (so Android AR keeps colours) and reads photos to colour single-photo models. |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) (WASM) | 1.3.0 | Simplifies AI meshes without visible loss. |
 | Our GLB tools (`gateway/src/util/glb*.ts`, `meshCleanup.ts`) | — | Reads/writes binary glTF: texture shrinking, mesh clean-up (weld, floaters, holes, smooth normals) and colours projected from one or four photos with a depth test. |
-| semver | 7.8.5 | OTA version checks. |
+| semver | 7.8.6 | OTA version checks. |
 
 ## Local AI and 3D engines (on the Mac)
 

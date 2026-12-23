@@ -76,7 +76,7 @@ with `combineSlices(...).withLazyLoadedSlices()`, and the Gallery mini app
 **4. Ports & adapters.** Thunks only know interfaces (`MathPort`,
 `GatewayPort`, `AnalyticsPort`, `KeyValueStorage`, `DiscoveryPort`). The shell's
 composition root (`apps/host/src/services.ts`) picks real adapters; tests and
-Detox builds inject fakes. That's why ~400 Jest tests run with no device.
+Detox builds inject fakes. That's why ~480 Jest tests run with no device.
 
 **5. "All calculations native".** Everything numeric runs in C++:
 JPEG/PNG decode (stb_image), box-filter downsample, variance-of-Laplacian
@@ -107,6 +107,10 @@ authentication, and on an 8 GB M1 they can't run at the same time. The gateway:
 - Releases are immutable: `ota/bundles/<app>/<version>/<platform>/`.
 - Every chunk is RSA-signed by Re.Pack's `CodeSigningPlugin`; the shell verifies
   with `verifyScriptSignature: 'strict'` against `RepackPublicKey` in the binary.
+  Re.Pack checks nothing by default, so `packages/ota/src/security.ts` turns it on
+  for every script that isn't part of the installed app.
+- The manifest only chooses a version. The shell builds the address itself and
+  refuses versions below `MINI_APP_MIN_VERSIONS` (old signatures stay valid forever).
 - Staged rollouts (deterministic FNV-1a bucket per device+app), `minHostVersion`
   gating, server-side kill switch (`pnpm rollback:miniapp`).
 - **On-device auto-rollback**: if a version fails to load *or crashes while
@@ -135,8 +139,16 @@ the phone by the same angle, so auto-capture waits for ~30° (90° for 4 photos)
 from every photo on the ring at the ring's height. Without sensors it falls back
 to framing only. Pure policy lives in `@threed/store` (`orbit.ts`).
 
-**12. Security.** See [SECURITY.md](SECURITY.md): pairing tokens, share links,
-upload validation, WebView and intent hardening, and the accepted LAN-HTTP trade-off.
+A motion sensor can't tell walking 30° round the object from turning 30° on the
+spot, and a picture hash can't tell a changed background from a changed viewpoint.
+So after each photo `overlap.ts` reads three things together: the angle to the
+**nearest** photo, the dHash distance to it (both bounds), and whether the object is
+still in the same place and at the same size in the frame.
+
+**12. Security.** See [SECURITY.md](SECURITY.md). Two rules to keep when adding code:
+a gateway route is locked unless its matched pattern is in `PUBLIC_ROUTES`, and the
+phone's token goes into headers only (`fileSource`); addresses for a WebView or
+another app carry a one-model ticket (`modelLinks`).
 
 ## Request flow: build a model
 

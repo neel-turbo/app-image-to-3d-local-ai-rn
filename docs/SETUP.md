@@ -28,8 +28,8 @@ Datadog RN SDK 3.10, Detox 20.51.
 ```bash
 unzip threed-superapp.zip && cd threed-superapp
 pnpm install
-pnpm test          # ~400 Jest tests, should be green
-pnpm test:native   # 39 C++ tests for the native math core
+pnpm test          # ~480 Jest tests, should be green
+pnpm test:native   # 41 C++ tests for the native math core
 ```
 
 ## Step 2 — Local AI on the Mac
@@ -236,6 +236,26 @@ pnpm android
 - A physical phone over USB works with the `adb reverse` line above. Over Wi-Fi only, use
   `pnpm start --device` (dev servers on the Mac's Wi-Fi address).
 
+### Release builds
+Without your own key, `assembleRelease` signs with the debug key from this repo. That's fine on your
+own phone, but anyone could build an "update" for such an app, so make a key before you share it:
+
+```bash
+keytool -genkeypair -v -keystore ~/threed-release.keystore -alias threed -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Then add to `~/.gradle/gradle.properties` (not to this repo):
+
+```
+THREED_RELEASE_STORE_FILE=/Users/you/threed-release.keystore
+THREED_RELEASE_STORE_PASSWORD=…
+THREED_RELEASE_KEY_ALIAS=threed
+THREED_RELEASE_KEY_PASSWORD=…
+```
+
+Back the keystore up: updates must be signed with the same key. A phone with a debug-signed build has
+to uninstall it once.
+
 ### Firebase Analytics
 1. Firebase console → add iOS app `dev.threed.app` and Android app `dev.threed.app`.
 2. Put `GoogleService-Info.plist` in `apps/host/ios/ThreeD/` (add it to the Xcode target)
@@ -257,6 +277,13 @@ pnpm android
 1. Open **Profile → Your Mac → Find Macs on this Wi-Fi** (or type `192.168.1.20:8787`).
 2. Enter the 6-digit code from the gateway terminal → **Pair**.
 3. Home shows **Mac connected**. Codes are single-use and rotate every 10 min.
+
+To remove a phone: **Profile → Your Mac → Unpair** on the phone, or on the Mac:
+
+```bash
+pnpm devices              # lists paired phones
+pnpm devices remove 2     # removes number 2 (lost or sold phone); "all" removes every phone
+```
 
 ## Step 6 — Capture and build
 
@@ -297,8 +324,21 @@ returns to Home, which shows the progress.
     random link id is shared, never your device token. **Stop all links** turns them off at once,
     and deleting the model does the same.
   - Sharing files and pictures needs shell 1.1 (new native modules: `react-native-share`,
-    `@dr.pogodin/react-native-fs`). Run `pnpm pods` and rebuild. Gallery 1.1 is safe to push
-    over the air to 1.0 shells: they get link sharing through React Native's own Share.
+    `@dr.pogodin/react-native-fs`). Run `pnpm pods` and rebuild.
+
+## Updating from 1.1 to 1.2
+
+1.2 closes a hole that let anyone on your Wi-Fi use the gateway without pairing, so update the Mac first.
+
+```bash
+pnpm install
+pnpm gateway                  # 1. restart the gateway: this alone closes the hole
+pnpm pods && pnpm ios         # 2. rebuild the app (or: pnpm android). It has a new native module (Keychain / Keystore)
+pnpm release:miniapp --all    # 3. only if you use OTA: app 1.2 needs Gallery 1.2
+```
+
+Phones stay paired. If you ever ran the gateway on a Wi-Fi you share with strangers, also run
+`pnpm devices remove all` and pair again.
 
 ## Step 7 — Code signing + OTA updates for mini apps
 
@@ -331,8 +371,8 @@ unsigned or modified bundle.
 ## Step 8 — Tests
 
 ```bash
-pnpm test             # Jest: 30 suites / ~400 tests (packages, shell, mini apps, gateway)
-pnpm test:native      # C++: 39 tests (SHA-256 vectors, focus/exposure, dHash, overlap, subject cut-outs, real JPEG/PNG files)
+pnpm test             # Jest: 33 suites / ~480 tests (packages, shell, mini apps, gateway)
+pnpm test:native      # C++: 41 tests (SHA-256 vectors, focus/exposure, dHash, overlap, subject cut-outs, real JPEG/PNG files)
 pnpm verify:native    # codegen + compiles the Turbo Module against RN headers + C++ tests
 pnpm typecheck        # tsc for all 14 workspaces
 ```
@@ -350,13 +390,13 @@ pnpm e2e:build:android && pnpm e2e:test:android
 The E2E build (`THREED_E2E=1`) uses a simulated camera (simulators have none) and
 a built-in sample photo, but mini apps are **really** downloaded, signature-checked
 and run over the air, and the Profile screen asserts the C++ Turbo Module answers
-(`threed-math/1.0.0`).
+(`threed-math/1.1.0`).
 
 ## Security
 
 Pairing, tokens, share links, upload checks, and the trade-offs of running over plain
 HTTP on your home Wi-Fi are explained in [SECURITY.md](SECURITY.md). Run
-`pnpm audit --prod` after updating dependencies.
+`pnpm audit` after updating dependencies.
 
 ## Troubleshooting
 
@@ -365,6 +405,9 @@ HTTP on your home Wi-Fi are explained in [SECURITY.md](SECURITY.md). Run
 | “Cannot reach your Mac” | Same Wi-Fi? macOS firewall allowed Node? Try the IP instead of discovery. |
 | iOS: discovery finds nothing | Allow *Local Network* for ThreeD in iOS Settings → Privacy. |
 | Mini app shows “Couldn't open profile” | Gateway running? `pnpm release:miniapp --all` done? Keys match the shell build? |
+| “gallery” on your Mac is too old for this app | Run the command it shows: `pnpm release:miniapp gallery`. |
+| “This phone was removed on your Mac” | Someone ran `pnpm devices remove`. Pair again with the code in the gateway terminal. |
+| “⚠️ Too many wrong pairing codes” in the gateway terminal | If it wasn't you, a device on your Wi-Fi is guessing. Paired phones keep working; pairing pauses for the time shown. |
 | `NativeThreeDMath is not linked` | `pnpm pods` (iOS) / clean Gradle build (Android); run `pnpm verify:native`. |
 | ComfyUI “Value not in list: ckpt_name” | Fixed: the gateway now picks an installed Hunyuan3D model itself. If you see “No Hunyuan3D model…”, download the mini model (step 2c). |
 | Upload rejected: “That file is not a JPEG or PNG photo” | The gateway checks the file itself. Use the app's camera or a JPEG/PNG/HEIC photo from the gallery. |

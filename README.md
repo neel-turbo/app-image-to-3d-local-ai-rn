@@ -102,7 +102,9 @@ There are three ways to make a model:
   you've walked to a new spot (about 30° round the object) at the right height,
   then takes the photo when you hold steady. The guide's dial shows where you are.
 - **Instant photo checks:** each photo is checked on the phone for blur, light,
-  contrast and overlap with the last one. Bad shots are rejected with a tip.
+  contrast and overlap. Overlap uses the angle you moved, how much the picture changed
+  and where the object is in it, so turning on the spot doesn't count as walking round.
+  Bad shots are rejected with a tip.
 - **Choose from gallery:** use photos you already took instead of the camera.
 - **Automatic background removal:** the object is found and cut out on the phone
   (Apple Vision on iPhone, ML Kit on Android), for camera and gallery photos alike.
@@ -126,7 +128,7 @@ There are three ways to make a model:
 
 **Behind the scenes**
 - **Private by design:** nothing leaves your Wi-Fi; phones must pair with a
-  6-digit code.
+  6-digit code, and you can remove a phone at any time (`pnpm devices`).
 - **Over-the-air updates:** the Gallery and Profile mini apps update without an
   App Store release, with staged rollouts and automatic rollback if a version
   crashes.
@@ -188,12 +190,12 @@ lighting, so colours look like the real object.
 - **Over-the-air mini apps** — Profile and Gallery update without the App Store, signed, with staged rollouts and auto-rollback.
 - **Analytics** — anonymous events to Firebase Analytics and Datadog, with a consent switch.
 - **Camera recovery** — the camera stops in the background and restarts cleanly.
-- **Security** — hashed tokens, checked uploads, locked-down WebView and AR links ([details](docs/SECURITY.md)).
+- **Security** — hashed tokens, Keychain / Keystore on the phone, signed updates, checked uploads, locked-down WebView and AR links ([details](docs/SECURITY.md)).
 
 **For developers**
 - **Monorepo** — pnpm workspaces with one pinned version of every dependency.
 - **Native code** — C++ photo maths, Swift and Kotlin vision + motion modules.
-- **Tests** — ~400 Jest tests, 39 C++ tests and Detox end-to-end tests.
+- **Tests** — ~480 Jest tests, 41 C++ tests and Detox end-to-end tests.
 - **Docs** — setup, architecture, technologies and security guides in `docs/`.
 
 ## What's inside
@@ -274,7 +276,8 @@ Datadog, OTA releases, Detox) are in **[docs/SETUP.md](docs/SETUP.md)**.
 | `pnpm ios` / `pnpm android` | Builds and runs the phone app. |
 | `pnpm test` | Runs all JavaScript/TypeScript tests (Jest). |
 | `pnpm test:native` | Runs the C++ tests. |
-| `pnpm audit --prod` | Checks dependencies for known security issues (see docs/SECURITY.md). |
+| `pnpm devices` | Lists the phones paired with this Mac; `pnpm devices remove <number>` removes one. |
+| `pnpm audit` | Checks dependencies for known security issues (see docs/SECURITY.md). |
 | `pnpm typecheck` | Type-checks every package. |
 | `pnpm release:miniapp <profile\|gallery\|--all>` | Builds, signs and publishes a mini app update. |
 | `pnpm rollback:miniapp <app> <version>` | Turns off a bad mini app update. |
