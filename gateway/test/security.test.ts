@@ -127,6 +127,8 @@ describe('the phone token stays out of pages and addresses', () => {
     const {ticket} = (await (await fetch(`${gw.base}/api/v1/models/${model.id}/ticket`, {headers: auth()})).json()) as {ticket: string};
     expect((await fetch(`${gw.base}/api/v1/models/${model.id}/files/thumbnail?ticket=${ticket}`)).status).toBe(200);
     expect((await fetch(`${gw.base}/api/v1/models/mdl_aaaaaaaaaaaa/files/glb?ticket=${ticket}`)).status).toBe(401);
+    expect((await fetch(`${gw.base}/viewer/${model.id}?embed=1&ticket=${ticket}`)).status).toBe(200);
+    expect((await fetch(`${gw.base}/viewer/mdl_aaaaaaaaaaaa?ticket=${ticket}`)).status).toBe(401);
     expect((await fetch(`${gw.base}/api/v1/models?ticket=${ticket}`)).status).toBe(401);
     expect((await fetch(`${gw.base}/api/v1/models/${model.id}?ticket=${ticket}`, {method: 'DELETE'})).status).toBe(401);
 
@@ -147,9 +149,12 @@ describe('unpairing', () => {
     const ws = new WebSocket(`${gw.base.replace('http', 'ws')}/api/v1/events`, {headers: auth()});
     await new Promise(resolve => ws.on('message', resolve));
     const closed = new Promise<number>(resolve => ws.on('close', resolve));
+    const stillPaired = async () => (await fetch(`${gw.base}/api/v1/pair`, {headers: auth()})).status;
+    expect(await stillPaired()).toBe(200);
     expect((await fetch(`${gw.base}/api/v1/pair`, {method: 'DELETE'})).status).toBe(401);
     expect((await fetch(`${gw.base}/api/v1/pair`, {method: 'DELETE', headers: auth()})).status).toBe(204);
     expect(await closed).toBe(4401);
+    expect(await stillPaired()).toBe(401);
     expect((await fetch(`${gw.base}/api/v1/models`, {headers: auth()})).status).toBe(401);
     expect((await fetch(`${gw.base}/api/v1/models`, {headers: {authorization: `Bearer ${(other as {token: string}).token}`}})).status).toBe(200);
   });

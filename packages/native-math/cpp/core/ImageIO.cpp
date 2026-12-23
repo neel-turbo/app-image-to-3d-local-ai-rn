@@ -61,8 +61,10 @@ std::string normalizeFilePath(const std::string& pathOrUrl) {
 Image8 decodeImageFile(const std::string& path, int channels) {
   Image8 out;
   if (channels < 1 || channels > 4) return out;
+  const std::string file = normalizeFilePath(path);
   int w = 0, h = 0, inFile = 0;
-  stbi_uc* data = stbi_load(normalizeFilePath(path).c_str(), &w, &h, &inFile, channels);
+  if (!stbi_info(file.c_str(), &w, &h, &inFile) || !isDecodableSize(w, h)) return out;
+  stbi_uc* data = stbi_load(file.c_str(), &w, &h, &inFile, channels);
   if (!data) return out;
   out.width = w;
   out.height = h;
@@ -160,7 +162,7 @@ int parseExifOrientation(const uint8_t* d, size_t n) {
       };
       if (u16(2) != 42) return 1;
       const size_t ifd = u32(4);
-      if (ifd + 2 > tLen) return 1;
+      if (ifd > tLen - 2) return 1;  // not `ifd + 2 > tLen`: that wraps around on 32-bit phones
       const uint32_t entries = u16(ifd);
       for (uint32_t i = 0; i < entries; ++i) {
         const size_t e = ifd + 2 + static_cast<size_t>(i) * 12;

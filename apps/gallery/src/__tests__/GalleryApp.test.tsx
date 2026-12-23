@@ -1,5 +1,5 @@
 import React from 'react';
-import {Alert} from 'react-native';
+import {Alert, Linking} from 'react-native';
 import {act, fireEvent, screen, waitFor} from '@testing-library/react-native';
 import {uploadStarted, jobUpdated} from '@threed/store';
 import {createTestServices, createTestStore, renderWithProviders, sampleJob, sampleModel} from '@test/utils';
@@ -38,13 +38,35 @@ describe('3D Gallery mini app', () => {
     const {services, store} = await renderGallery();
     await fireEvent.press(await screen.findByTestId('model-card-m1'));
     expect(await screen.findByTestId('model-title')).toHaveTextContent('Ceramic mug');
-    expect(screen.getByTestId('model-viewer').props.accessibilityLabel).toBe('http://192.168.1.20:8787/viewer/m1?token=tok-1&embed=1');
+    expect(screen.getByTestId('model-viewer').props.accessibilityLabel).toBe('http://192.168.1.20:8787/viewer/m1?ticket=ticket-m1&embed=1');
 
     const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find(b => b.style === 'destructive')?.onPress?.());
     await fireEvent.press(screen.getByTestId('model-delete'));
     await waitFor(() => expect(services.gateway.deleteModel).toHaveBeenCalledWith(expect.anything(), 'm1'));
     await waitFor(() => expect((store.getState() as any).gallery.models.map((m: any) => m.id)).toEqual(['m2']));
     alert.mockRestore();
+  });
+
+  it('explains when the 3D view cannot be opened, and retries', async () => {
+    const services = createTestServices();
+    services.gateway.modelLinks.mockRejectedValueOnce(new Error('Request timed out'));
+    await renderWithProviders(<GalleryApp />, {store: createTestStore({services, paired: true}), services, navigation: true});
+    await fireEvent.press(await screen.findByTestId('model-card-m1'));
+    expect(await screen.findByTestId('viewer-unavailable')).toHaveTextContent(/Request timed out/);
+    await fireEvent.press(screen.getByRole('button', {name: 'Retry'}));
+    expect(await screen.findByTestId('model-viewer')).toBeOnTheScreen();
+  });
+
+  it('gives AR viewers a ticket for this model, never the pairing token', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const services = createTestServices();
+    services.gateway.models.splice(0, 1, sampleModel({files: {glb: {sizeBytes: 9, sha256: 'a'.repeat(64)}, usdz: {sizeBytes: 9, sha256: 'b'.repeat(64)}}}));
+    await renderWithProviders(<GalleryApp />, {store: createTestStore({services, paired: true}), services, navigation: true});
+    await fireEvent.press(await screen.findByTestId('model-card-m1'));
+    await fireEvent.press(await screen.findByTestId('model-ar'));
+    await waitFor(() => expect(open).toHaveBeenCalledWith('http://192.168.1.20:8787/api/v1/models/m1/files/usdz?ticket=ticket-m1'));
+    expect(JSON.stringify(open.mock.calls)).not.toContain('tok-1');
+    open.mockRestore();
   });
 
   it('views the model from every side, top and underneath, and controls the spin', async () => {
@@ -147,7 +169,8 @@ describe('sharing a model', () => {
     await fireEvent.press(screen.getByTestId('share-glb'));
     await waitFor(() =>
       expect(services.share.shareFile).toHaveBeenCalledWith({
-        url: 'http://192.168.1.20:8787/api/v1/models/m1/files/glb?token=tok-1',
+        url: 'http://192.168.1.20:8787/api/v1/models/m1/files/glb',
+        headers: {authorization: 'Bearer tok-1'},
         filename: 'Ceramic-mug-2.glb',
         mimeType: 'model/gltf-binary',
         title: 'Ceramic mug #2 — 3D model',
@@ -235,6 +258,29 @@ describe('viewer WebView stays on the gateway', () => {
     expect(sameOrigin('http://192.168.1.20:9999/x', page)).toBe(false);
     expect(sameOrigin('https://evil.example/phish', page)).toBe(false);
     expect(sameOrigin('javascript:alert(1)', page)).toBe(false);
+  });
+});
+
+describe('intent:// links from the 3D page', () => {
+  const {openIntentUri, sceneViewerIntent} = require('../sceneViewer') as typeof import('../sceneViewer');
+  afterEach(() => jest.restoreAllMocks());
+
+  it('opens Scene Viewer only', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await openIntentUri(sceneViewerIntent('http://10.0.0.2:8787/m.glb'));
+    expect(open).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/arvr\.google\.com\/scene-viewer\//));
+    open.mockClear();
+    for (const uri of [
+      'intent://arvr.google.com/scene-viewer/1.0?file=x#Intent;S.browser_fallback_url=https%3A%2F%2Fevil.example;end;',
+      'intent://arvr.google.com/scene-viewer/1.0?file=x#Intent;S.browser_fallback_url=tel%3A911;end;',
+      'intent://evil.example/#Intent;scheme=https;S.browser_fallback_url=https%3A%2F%2Farvr.google.com%2F;end;',
+      'intent:#Intent;action=android.intent.action.CALL;end;',
+    ]) {
+      await openIntentUri(uri);
+    }
+    expect(open).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledTimes(4);
   });
 });
 

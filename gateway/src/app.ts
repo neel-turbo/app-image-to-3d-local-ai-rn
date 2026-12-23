@@ -72,6 +72,9 @@ const FILE_ROUTE = `${API_PREFIX}/models/:id/files/:kind`;
 /** App builds before 1.2 put the token in these addresses; newer ones send a header or a ticket. */
 const QUERY_TOKEN_ROUTES: ReadonlySet<string> = new Set([`GET ${ROUTES.jobsSocket}`, `GET ${FILE_ROUTE}`, 'GET /viewer/:id']);
 
+/** One model, read-only: its 3D page and its files. */
+const TICKET_ROUTES: ReadonlySet<string> = new Set([`GET ${FILE_ROUTE}`, 'GET /viewer/:id']);
+
 /** Same Mac (Detox and its simulators), not another device on the Wi-Fi. */
 const isLoopback = (ip: string) => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 
@@ -161,7 +164,7 @@ export async function buildApp(deps: AppDeps) {
       return reply.status(403).send({error: 'forbidden', message: 'Requests from web pages are not allowed.'});
     }
     if (PUBLIC_ROUTES.has(route)) return;
-    if (route === `GET ${FILE_ROUTE}` && tickets.verify((req.query as {ticket?: unknown}).ticket, (req.params as {id: string}).id)) return;
+    if (TICKET_ROUTES.has(route) && tickets.verify((req.query as {ticket?: unknown}).ticket, (req.params as {id: string}).id)) return;
     if (!(await pairing.verify(tokenOf(req, route)))) {
       return reply.status(401).send({error: 'unauthorized', message: 'Pair this phone with the gateway first.'});
     }
@@ -336,6 +339,9 @@ export async function buildApp(deps: AppDeps) {
     if (!queue.cancel(req.params.id)) throw httpError(409, 'not_cancellable', 'Job is not running');
     return reply.status(204).send();
   });
+
+  /** 200 while this phone is paired (else the check above answers 401): lets the app notice it was removed. */
+  app.get(ROUTES.pair, async (): Promise<{paired: true}> => ({paired: true}));
 
   /** One entry per open socket: closes it if its phone is no longer paired. */
   const liveSockets = new Set<() => void>();

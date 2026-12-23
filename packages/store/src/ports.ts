@@ -43,8 +43,18 @@ export interface GatewayPort {
   deleteModel(target: GatewayTarget, modelId: string): Promise<void>;
   /** Asks the Mac's local vision LLM about one photo; `context` makes the advice mode-specific. */
   describePhoto(target: GatewayTarget, path: string, context?: AssistContext): Promise<AssistResponse>;
-  viewerUrl(target: GatewayTarget, modelId: string): string;
-  fileUrl(target: GatewayTarget, modelId: string, kind: ModelFileKind): string;
+  /** True while the Mac still knows this phone; false once it was removed there. Rejects when unreachable. */
+  checkPairing(target: GatewayTarget): Promise<boolean>;
+  /** Makes the token useless on the Mac too (the app only forgets it locally). */
+  unpair(target: GatewayTarget): Promise<void>;
+  /** A model file for requests this app makes itself (images, downloads): the token travels in a header. */
+  fileSource(target: GatewayTarget, modelId: string, kind: ModelFileKind): {uri: string; headers: Record<string, string>};
+  /**
+   * Addresses for the 3D page and for other apps (AR viewers). They carry a ticket
+   * that opens this one model for an hour or two — never the token, because these
+   * addresses end up in the Google app, in Safari and in their histories.
+   */
+  modelLinks(target: GatewayTarget, modelId: string): Promise<{viewer: string; file(kind: ModelFileKind): string}>;
   /**
    * A view-only link to one model that anyone on the same Wi-Fi can open in a
    * browser (no app, no pairing), expiring after `ttlHours` (default 24).
@@ -60,8 +70,8 @@ export type ShareOutcome = 'shared' | 'dismissed';
 export interface SharePort {
   /** False when this app build has no native file-sharing module: only links can be shared. */
   readonly canShareFiles: boolean;
-  /** Downloads `url` into the app cache as `filename`, then opens the share sheet with that file. */
-  shareFile(opts: {url: string; filename: string; mimeType: string; title: string; message?: string}): Promise<ShareOutcome>;
+  /** Downloads `url` (sending `headers`) into the app cache as `filename`, then opens the share sheet with that file. */
+  shareFile(opts: {url: string; headers?: Record<string, string>; filename: string; mimeType: string; title: string; message?: string}): Promise<ShareOutcome>;
   /** Writes a base64 PNG to the cache and shares it as an image. */
   shareImage(opts: {base64: string; filename: string; title: string; message?: string}): Promise<ShareOutcome>;
   shareLink(opts: {title: string; message: string; url: string}): Promise<ShareOutcome>;
@@ -81,7 +91,7 @@ export interface PhotoPickerPort {
   pick(opts: {limit: number}): Promise<PickedPhotos>;
 }
 
-export type AnalyticsParams =Record<string, string | number | boolean | null | undefined>;
+export type AnalyticsParams = Record<string, string | number | boolean | null | undefined>;
 
 export interface AnalyticsPort {
   track(event: string, params?: AnalyticsParams): void;
@@ -104,6 +114,14 @@ export interface KeyValueStorage {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, value: string): Promise<void>;
   removeItem?(key: string): Promise<void>;
+}
+
+/** The phone's own vault for secrets (iOS Keychain, Android Keystore). Holds one secret. */
+export interface SecretStore {
+  /** The secret and what it belongs to (the Mac's address), or null. */
+  get(): Promise<{owner: string; secret: string} | null>;
+  set(owner: string, secret: string): Promise<void>;
+  clear(): Promise<void>;
 }
 
 export interface AppServices {

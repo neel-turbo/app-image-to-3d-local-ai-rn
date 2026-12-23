@@ -36,6 +36,13 @@ struct Image8 {
 /// Strips a leading `file://` (and decodes %XX) so native code can fopen it.
 std::string normalizeFilePath(const std::string& pathOrUrl);
 
+/// Largest picture we decode: 120 megapixels (a 108 MP phone photo fits; as RGB that
+/// is 360 MB). A tiny file can claim any size, so this is checked before allocating.
+constexpr long long kMaxPixels = 120'000'000;
+constexpr bool isDecodableSize(long long width, long long height) {
+  return width > 0 && height > 0 && width <= kMaxPixels / height;
+}
+
 /// Decodes a JPEG/PNG into `channels` (1, 3 or 4). Pixels are in the file's
 /// stored orientation (EXIF orientation is NOT applied). Empty on failure.
 Image8 decodeImageFile(const std::string& path, int channels);

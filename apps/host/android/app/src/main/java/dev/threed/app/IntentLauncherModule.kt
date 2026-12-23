@@ -17,7 +17,7 @@ import com.facebook.react.uimanager.ViewManager
  *
  * Intent URIs can come from a web page in the Gallery's WebView, so they are treated as
  * untrusted: only AR viewers may be opened, never our own or other apps' components,
- * and the browser fallback must be an https link.
+ * for an address on Google's AR site; the browser fallback must be there too.
  */
 class IntentLauncherModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   override fun getName() = "IntentLauncher"
@@ -25,6 +25,8 @@ class IntentLauncherModule(context: ReactApplicationContext) : ReactContextBaseJ
   private companion object {
     /** Scene Viewer ships in the Google app; ARCore hosts it on some devices. */
     val ALLOWED_PACKAGES = setOf("com.google.android.googlequicksearchbox", "com.google.ar.core")
+
+    fun isArAddress(uri: Uri?) = uri != null && uri.scheme == "https" && uri.host == "arvr.google.com"
   }
 
   @ReactMethod
@@ -46,11 +48,15 @@ class IntentLauncherModule(context: ReactApplicationContext) : ReactContextBaseJ
         promise.reject("E_OPEN_INTENT", "Only AR viewers can be opened (got package ${intent.`package`})")
         return
       }
+      if (intent.action != Intent.ACTION_VIEW || !isArAddress(intent.data)) {
+        promise.reject("E_OPEN_INTENT", "Only Scene Viewer addresses can be opened")
+        return
+      }
       try {
         reactApplicationContext.startActivity(intent)
       } catch (e: ActivityNotFoundException) {
         val fallback = intent.getStringExtra("browser_fallback_url")?.let(Uri::parse)
-        if (fallback == null || fallback.scheme != "https") throw e
+        if (!isArAddress(fallback)) throw e
         reactApplicationContext.startActivity(
           Intent(Intent.ACTION_VIEW, fallback).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )

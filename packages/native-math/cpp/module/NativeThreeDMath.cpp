@@ -1,6 +1,7 @@
 #include "NativeThreeDMath.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "../core/Sha256.hpp"
 
@@ -11,7 +12,12 @@ constexpr const char* kCoreVersion = "threed-math/1.1.0";
 
 double numberOr(jsi::Runtime& rt, const jsi::Object& o, const char* key, double fallback) {
   const jsi::Value v = o.getProperty(rt, key);
-  return v.isNumber() ? v.asNumber() : fallback;
+  return v.isNumber() && std::isfinite(v.asNumber()) ? v.asNumber() : fallback;
+}
+
+/// JS numbers can be NaN or huge, and casting those to int is undefined: clamp first.
+int clampedInt(double value, int low, int high) {
+  return std::isfinite(value) ? static_cast<int>(std::clamp(value, static_cast<double>(low), static_cast<double>(high))) : low;
 }
 
 std::string stringOr(jsi::Runtime& rt, const jsi::Object& o, const char* key, const std::string& fallback = "") {
@@ -48,7 +54,7 @@ ThreeDPhotoMetrics NativeThreeDMath::toJsMetrics(const threed::math::PhotoMetric
 AsyncPromise<ThreeDPhotoMetrics> NativeThreeDMath::analyzePhoto(jsi::Runtime& rt, std::string path,
                                                                 double maxDimension) {
   AsyncPromise<ThreeDPhotoMetrics> promise(rt, jsInvoker_);
-  const int maxDim = std::clamp(static_cast<int>(maxDimension), 64, 2048);
+  const int maxDim = clampedInt(maxDimension, 64, 2048);
   workQueue().enqueue([promise, path = std::move(path), maxDim]() mutable {
     // Unreadable files resolve with issue == "unreadable" so the UI can coach
     // the user instead of handling an exception.
@@ -113,9 +119,9 @@ AsyncPromise<ThreeDSubjectResult> NativeThreeDMath::processSubject(jsi::Runtime&
   const jsi::Value upright = options.getProperty(rt, "hintUpright");
   o.hintUpright = upright.isBool() ? upright.getBool() : true;
   o.previewPath = stringOr(rt, options, "previewPath");
-  o.previewMaxSide = std::clamp(static_cast<int>(numberOr(rt, options, "previewMaxSide", 512)), 64, 2048);
+  o.previewMaxSide = clampedInt(numberOr(rt, options, "previewMaxSide", 512), 64, 2048);
   o.aiPath = stringOr(rt, options, "aiPath");
-  o.aiSize = std::clamp(static_cast<int>(numberOr(rt, options, "aiSize", 1024)), 256, 2048);
+  o.aiSize = clampedInt(numberOr(rt, options, "aiSize", 1024), 256, 2048);
   o.padding = std::clamp(numberOr(rt, options, "padding", 0.12), 0.0, 1.0);
   workQueue().enqueue([promise, photoPath = std::move(photoPath), o = std::move(o)]() mutable {
     promise.resolve(toJsSubject(threed::math::processSubjectFile(photoPath, o)));

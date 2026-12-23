@@ -1,25 +1,32 @@
 import {ScriptManager} from '@callstack/repack/client';
+import {ROUTES} from '@threed/contracts';
 
 export interface CodeSigningOptions {
-  /** Returns true for URLs served by the OTA host (only those must be signed). */
-  isOtaUrl: (url: string) => boolean;
-  /** 'strict' in release builds, 'off' while developing against rspack dev servers. */
-  mode: 'strict' | 'lax' | 'off';
+  /** 'strict' in release builds, 'lax' while testing OTA in a development build. */
+  mode: 'strict' | 'lax';
 }
 
+type Locator = {url?: string | ((webpackContext: unknown) => string); absolute?: boolean; verifyScriptSignature?: string; cache?: boolean};
+
+/** Part of the installed app itself (covered by the store's signature), not a file from somewhere else on the phone. */
+const isInsideApp = (locator: Locator) => typeof locator.url === 'string' && locator.url.startsWith('file:') && !locator.absolute;
+
 /**
- * Every script that comes from the OTA host is verified against the RSA public
- * key embedded in the binary (RepackPublicKey in Info.plist / strings.xml).
- * A tampered or unsigned bundle is rejected before a single line executes.
+ * Every script that isn't part of the installed app is verified against the RSA
+ * public key embedded in it (RepackPublicKey in Info.plist / strings.xml), wherever
+ * it comes from. Re.Pack itself checks nothing unless asked, so this must not be a
+ * list of addresses to check: an address that isn't on the list would run unchecked.
  */
-export function installCodeSigningVerification({isOtaUrl, mode}: CodeSigningOptions, manager = ScriptManager.shared): void {
+export function installCodeSigningVerification({mode}: CodeSigningOptions, manager = ScriptManager.shared): void {
   manager.hooks.afterResolve(async args => {
-    const locator = args.locator as {url?: string; verifyScriptSignature?: string; cache?: boolean};
-    if (locator?.url && isOtaUrl(locator.url)) {
-      locator.verifyScriptSignature = mode;
-      // Versioned URLs are immutable, so caching is always safe.
-      locator.cache = true;
-    }
+    const locator = args.locator as Locator | undefined;
+    if (!locator) return args;
+    // Same step Re.Pack does right after this hook; done here so the real address is known.
+    if (typeof locator.url === 'function') locator.url = locator.url((args.options as {webpackContext?: unknown} | undefined)?.webpackContext);
+    if (isInsideApp(locator)) return args;
+    locator.verifyScriptSignature = mode;
+    // Released bundles never change under the same address, so caching them is always safe.
+    if (locator.url?.includes(`${ROUTES.otaBundles}/`)) locator.cache = true;
     return args;
   });
 }

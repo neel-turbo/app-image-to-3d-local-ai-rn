@@ -85,10 +85,37 @@ describe('gateway client', () => {
     expect(describeGatewayError(offline)).toMatch(/same Wi-Fi/);
   });
 
-  it('builds viewer/file URLs with the token for WebView/Image use', () => {
-    const client = createGatewayClient({fetch: jest.fn()});
-    expect(client.viewerUrl(target, 'm 1')).toBe('http://10.0.0.2:8787/viewer/m%201?token=tok');
-    expect(client.fileUrl(target, 'm1', 'glb')).toBe('http://10.0.0.2:8787/api/v1/models/m1/files/glb?token=tok');
+  it('sends the token in headers and never puts it in an address', async () => {
+    const fetch = jest.fn(async () => json(200, {ticket: '1.a+b', expiresAt: 'x'}));
+    const createSocket = jest.fn((_url: string, _headers: Record<string, string>): SocketLike => ({onopen: null, onmessage: null, onclose: null, onerror: null, close: jest.fn()}));
+    const client = createGatewayClient({fetch, createSocket});
+    expect(client.fileSource(target, 'm 1', 'thumbnail')).toEqual({uri: 'http://10.0.0.2:8787/api/v1/models/m%201/files/thumbnail', headers: {authorization: 'Bearer tok'}});
+
+    const links = await client.modelLinks(target, 'm1');
+    expect((fetch.mock.calls[0] as unknown as [string])[0]).toBe('http://10.0.0.2:8787/api/v1/models/m1/ticket');
+    expect(links.viewer).toBe('http://10.0.0.2:8787/viewer/m1?ticket=1.a%2Bb');
+    expect(links.file('usdz')).toBe('http://10.0.0.2:8787/api/v1/models/m1/files/usdz?ticket=1.a%2Bb');
+
+    client.subscribe(target, jest.fn())();
+    expect(createSocket).toHaveBeenCalledWith('ws://10.0.0.2:8787/api/v1/events', {authorization: 'Bearer tok'});
+  });
+
+  it('asks the Mac whether this phone is still paired, and unpairs there', async () => {
+    const answers: Array<() => Promise<Response>> = [
+      async () => json(200, {paired: true}),
+      async () => json(401, {error: 'unauthorized', message: 'no'}),
+      async () => json(404, {error: 'not_found', message: 'old gateway'}),
+      async () => Promise.reject(new TypeError('Network request failed')),
+      async () => ({ok: true, status: 204, text: async () => ''}) as Response,
+    ];
+    const fetch = jest.fn((_u: string, _i?: RequestInit) => answers.shift()!());
+    const client = createGatewayClient({fetch});
+    expect(await client.checkPairing(target)).toBe(true);
+    expect(await client.checkPairing(target)).toBe(false);
+    expect(await client.checkPairing(target)).toBe(true);
+    await expect(client.checkPairing(target)).rejects.toMatchObject({code: 'network'});
+    await client.unpair(target);
+    expect(fetch).toHaveBeenLastCalledWith('http://10.0.0.2:8787/api/v1/pair', expect.objectContaining({method: 'DELETE', headers: expect.objectContaining({authorization: 'Bearer tok'})}));
   });
 });
 
@@ -125,6 +152,36 @@ describe('event socket', () => {
     jest.advanceTimersByTime(60_000);
     expect(factory).toHaveBeenCalledTimes(2);
     jest.useRealTimers();
+  });
+});
+
+describe('a phone removed on the Mac', () => {
+  it('reports it once and stops reconnecting', () => {
+    jest.useFakeTimers();
+    const sockets: SocketLike[] = [];
+    const factory = jest.fn(() => {
+      const s: SocketLike = {onopen: null, onmessage: null, onclose: null, onerror: null, close: jest.fn()};
+      sockets.push(s);
+      return s;
+    });
+    const events: unknown[] = [];
+    subscribeEvents('ws://mac/api/v1/events', e => events.push(e), factory, {random: () => 1});
+    sockets[0]!.onclose?.({code: 4401});
+    jest.advanceTimersByTime(60_000);
+    expect(events).toEqual([{type: 'unpaired'}]);
+    expect(factory).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
+  it('gives the token to React Native as a header', () => {
+    const original = (globalThis as any).WebSocket;
+    const ctor = jest.fn(function (this: object) {
+      Object.assign(this, {close: jest.fn()});
+    });
+    (globalThis as any).WebSocket = ctor;
+    subscribeEvents('ws://mac/api/v1/events', jest.fn(), undefined, {headers: {authorization: 'Bearer tok'}})();
+    expect(ctor).toHaveBeenCalledWith('ws://mac/api/v1/events', undefined, {headers: {authorization: 'Bearer tok'}});
+    (globalThis as any).WebSocket = original;
   });
 });
 

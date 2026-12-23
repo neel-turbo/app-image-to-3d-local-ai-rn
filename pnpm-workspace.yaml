@@ -52,6 +52,8 @@ catalog:
   '@dr.pogodin/react-native-fs': 2.40.3
   # Choosing photos from the phone's gallery (system Photo Picker: no storage permission).
   react-native-image-picker: 8.2.1
+  # Keychain / Keystore for the pairing token (shell only)
+  react-native-keychain: 11.0.0
   # Vector icons (Lucide, drawn with SVG) and gradients for the UI.
   react-native-svg: 15.15.5
   lucide-react-native: 1.52.0

@@ -41,8 +41,6 @@
 	<string>ThreeD uses the camera to photograph objects you want to turn into 3D models.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>ThreeD connects to the ThreeD Gateway on your Mac to build 3D models and download app updates.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string></string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>ThreeD lets you choose photos you already took to turn an object into a 3D model.</string>
 	<key>RCTNewArchEnabled</key>

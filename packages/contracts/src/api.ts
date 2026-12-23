@@ -14,7 +14,7 @@ export const PAIRING_CODE_LENGTH = 6;
 
 export const ROUTES = {
   health: '/health',
-  /** POST: pair with the code on the Mac's screen · DELETE: unpair this phone. */
+  /** POST: pair with the code on the Mac's screen · GET: still paired? · DELETE: unpair this phone. */
   pair: `${API_PREFIX}/pair`,
   captures: `${API_PREFIX}/captures`,
   capturePhotos: (captureId: string) => `${API_PREFIX}/captures/${encodeURIComponent(captureId)}/photos`,
@@ -117,7 +117,11 @@ export interface BuildResponse {
   job: JobStatus;
 }
 
-export type GatewayEvent = {type: 'hello'; gatewayName: string} | {type: 'job'; job: JobStatus};
+export type GatewayEvent =
+  | {type: 'hello'; gatewayName: string}
+  | {type: 'job'; job: JobStatus}
+  /** Made on the phone when the Mac closes the socket because this phone was removed. */
+  | {type: 'unpaired'};
 
 /** arGlb: a lighter copy (textures ≤ 2048 px) for Android AR, only when the main GLB keeps 4K textures. */
 export type ModelFileKind = 'glb' | 'arGlb' | 'usdz' | 'thumbnail';

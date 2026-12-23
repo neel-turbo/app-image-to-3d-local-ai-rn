@@ -80,6 +80,15 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+/**
+ * Your own release key. Set these four in ~/.gradle/gradle.properties or as environment
+ * variables, never in this repo (docs/SETUP.md → Release builds):
+ *   THREED_RELEASE_STORE_FILE, THREED_RELEASE_STORE_PASSWORD,
+ *   THREED_RELEASE_KEY_ALIAS, THREED_RELEASE_KEY_PASSWORD
+ */
+def releaseSecret = { name -> (findProperty(name) ?: System.getenv(name)) as String }
+def hasReleaseKey = releaseSecret('THREED_RELEASE_STORE_FILE') != null
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -90,8 +99,8 @@ android {
         applicationId "dev.threed.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.1.0"
+        versionCode 3
+        versionName "1.2.0"
         // Detox
         testBuildType System.getProperty('testBuildType', 'debug')
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
@@ -110,20 +119,35 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        if (hasReleaseKey) {
+            release {
+                storeFile file(releaseSecret('THREED_RELEASE_STORE_FILE'))
+                storePassword releaseSecret('THREED_RELEASE_STORE_PASSWORD')
+                keyAlias releaseSecret('THREED_RELEASE_KEY_ALIAS')
+                keyPassword releaseSecret('THREED_RELEASE_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Without your own key, release builds still work for testing (Detox needs them), but they are
+            // signed with the debug key from this repo: anyone could build an "update" for them.
+            signingConfig hasReleaseKey ? signingConfigs.release : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             // Detox needs the test APK to be built against the release variant too
             proguardFile "${rootProject.projectDir}/../../../node_modules/detox/android/detox/proguard-rules-app.pro"
         }
+    }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    if (!hasReleaseKey && graph.allTasks.any { it.project == project && it.name in ['assembleRelease', 'bundleRelease', 'installRelease'] }) {
+        logger.warn("\n⚠️  This release build is signed with the public debug key. Fine for testing on your own phone; " +
+            "don't give it to anyone. Set your own key first: docs/SETUP.md → Release builds.\n")
     }
 }
 

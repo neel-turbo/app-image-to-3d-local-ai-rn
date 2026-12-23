@@ -41,6 +41,38 @@ describe('connection thunks', () => {
     expect(store.getState().connection.token).toBeNull();
   });
 
+  it('Unpair ends the access on the Mac as well, or says how to', async () => {
+    const services = createTestServices();
+    const store = createTestStore({services, paired: true});
+    await store.dispatch(forgetGateway());
+    expect(services.gateway.unpair).toHaveBeenCalledWith({baseUrl: 'http://192.168.1.20:8787', token: 'tok-1'});
+    expect(store.getState().connection).toMatchObject({token: null, error: null});
+
+    const offline = createTestStore({services, paired: true});
+    services.gateway.unpair.mockRejectedValueOnce(new Error('Network error'));
+    await offline.dispatch(forgetGateway());
+    expect(offline.getState().connection.token).toBeNull(); // forgotten here in any case
+    expect(offline.getState().connection.error).toMatch(/pnpm devices/);
+
+    const already = createTestStore({services, paired: true});
+    services.gateway.unpair.mockRejectedValueOnce(Object.assign(new Error('Pair first'), {status: 401}));
+    await already.dispatch(forgetGateway());
+    expect(already.getState().connection.error).toBeNull();
+  });
+
+  it('notices when this phone was removed on the Mac', async () => {
+    const services = createTestServices();
+    const store = createTestStore({services, paired: true});
+    await store.dispatch(checkGateway());
+    expect(store.getState().connection.token).toBe('tok-1');
+    services.gateway.checkPairing.mockRejectedValueOnce(new Error('timeout')); // says nothing about pairing
+    await store.dispatch(checkGateway());
+    expect(store.getState().connection.token).toBe('tok-1');
+    services.gateway.checkPairing.mockResolvedValueOnce(false);
+    expect(await store.dispatch(checkGateway()).unwrap()).toBe(true);
+    expect(store.getState().connection).toMatchObject({token: null, status: 'online', error: expect.stringMatching(/removed on your Mac/)});
+  });
+
   it('surfaces a wrong pairing code', async () => {
     const store = createTestStore();
     store.dispatch(gatewayUrlSet('10.0.0.2:8787'));

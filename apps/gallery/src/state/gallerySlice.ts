@@ -63,6 +63,9 @@ export const deleteModel = createAppAsyncThunk('gallery/deleteModel', async (id:
   }
 });
 
+/** The shell's connection to the Mac, for the screens that show images and the 3D page. */
+export const galleryGateway = (): ThunkAction<AppServices['gateway'], RootState, AppServices, UnknownAction> => (_dispatch, _getState, extra) => extra.gateway;
+
 /**
  * What this phone can share for a model. Shells older than 1.1 have no native
  * share module (no files/pictures) and their gateway client can't make links;
@@ -124,8 +127,10 @@ export const shareModel = createAppAsyncThunk(
           result = await share.shareImage({base64: image, filename: `${name}.png`, title, message: model.title});
         } else {
           if (!model.files[kind]) return rejectWithValue(`This model has no ${kind.toUpperCase()} file.`);
+          const {uri, headers} = extra.gateway.fileSource(target, id, kind);
           result = await share.shareFile({
-            url: extra.gateway.fileUrl(target, id, kind),
+            url: uri,
+            headers,
             filename: `${name}.${kind}`,
             mimeType: kind === 'glb' ? 'model/gltf-binary' : 'model/vnd.usdz+zip',
             title,

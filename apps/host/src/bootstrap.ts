@@ -8,11 +8,13 @@ import {
   loadPersistedState,
   stateHydrated,
   type KeyValueStorage,
+  type SecretStore,
 } from '@threed/store';
 import type {OtaController} from '@threed/ota';
 
 export interface BootstrapDeps {
   storage: KeyValueStorage;
+  secrets?: SecretStore | null;
   ota: OtaController;
   defaultGatewayUrl?: string | null;
   /** Splash must never hang: whatever isn't done by then continues in background. */
@@ -42,7 +44,7 @@ export const bootstrapApp = createAppAsyncThunk(
   'app/bootstrap',
   async ({deps, onPhase}: {deps: BootstrapDeps; onPhase?: (phase: BootPhase) => void}, {dispatch, getState, extra}) => {
     onPhase?.('restoring');
-    dispatch(stateHydrated(await loadPersistedState(deps.storage)));
+    dispatch(stateHydrated(await loadPersistedState(deps.storage, deps.secrets)));
 
     if (!getState().user.deviceId) {
       const now = extra.now ? extra.now() : Date.now();

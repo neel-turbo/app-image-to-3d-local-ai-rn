@@ -1,5 +1,5 @@
 import {useEffect} from 'react';
-import {jobUpdated, selectGatewayTarget, useAppDispatch, useAppSelector} from '@threed/store';
+import {checkGateway, jobUpdated, selectGatewayTarget, useAppDispatch, useAppSelector} from '@threed/store';
 import type {GatewayPort} from '@threed/store';
 
 /**
@@ -15,6 +15,8 @@ export function GatewayEventsBridge({gateway}: {gateway: GatewayPort}) {
     if (!baseUrl || !token) return;
     return gateway.subscribe({baseUrl, token}, event => {
       if (event.type === 'job') dispatch(jobUpdated(event.job));
+      // Removed on the Mac: the check confirms it and tells the user to pair again.
+      else if (event.type === 'unpaired') void dispatch(checkGateway());
     });
   }, [baseUrl, token, dispatch, gateway]);
   return null;

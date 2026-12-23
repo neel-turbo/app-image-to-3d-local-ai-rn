@@ -3,6 +3,7 @@
 # public key in the shell binary (RepackPublicKey in Info.plist + strings.xml).
 # Keep code-signing.pem SECRET (it is git-ignored). Rebuild the shell afterwards.
 set -e
+umask 077 # only your user can read the private key
 cd "$(dirname "$0")/.."
 if [ -f code-signing.pem ]; then
   echo "code-signing.pem already exists — delete it (and rebuild the shell) to rotate keys."

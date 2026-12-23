@@ -120,6 +120,9 @@ describe('Datadog provider', () => {
     expect(createDatadogConfiguration({})).toBeNull();
     const cfg = createDatadogConfiguration({clientToken: 'pub123', applicationId: 'app', consent: false, version: '1.0.0'}) as never as Record<string, any>;
     expect(cfg).toMatchObject({clientToken: 'pub123', env: 'dev', trackingConsent: 'not_granted', version: '1.0.0'});
+    // Before the saved choice is loaded nothing may be sent: someone who opted out would be tracked at every launch.
+    expect(createDatadogConfiguration({clientToken: 'pub123', applicationId: 'app'})).toMatchObject({trackingConsent: 'pending'});
+    expect(createDatadogConfiguration({clientToken: 'pub123', applicationId: 'app', consent: true})).toMatchObject({trackingConsent: 'granted'});
     expect(cfg.rumConfiguration).toMatchObject({applicationId: 'app', trackErrors: true});
   });
 });

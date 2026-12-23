@@ -1,9 +1,9 @@
-import React, {useRef, useState} from 'react';
-import {Alert, Linking, Platform, ScrollView} from 'react-native';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {Alert, Linking, Platform, ScrollView, View} from 'react-native';
 import type {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {useTrackScreen} from '@threed/analytics';
 import {selectGatewayTarget, useAppDispatch, useAppSelector, type GatewayPort} from '@threed/store';
-import {AppText, Button, Card, EmptyState, ListItem, Screen} from '@threed/ui';
+import {AppText, Banner, Button, Card, EmptyState, ListItem, Screen} from '@threed/ui';
 import {useTheme} from '@threed/theme';
 import {deleteModel, selectDeleting, selectModelById} from '../state/gallerySlice';
 import {formatBytes, formatDate, kindLabel} from '../format';
@@ -12,7 +12,7 @@ import {openSceneViewer} from '../sceneViewer';
 import {ModelViewer, type ModelViewerHandle} from './ModelViewer';
 import {SharePanel} from './SharePanel';
 
-type Props = NativeStackScreenProps<GalleryStackParamList, 'ModelDetail'> & {gateway: Pick<GatewayPort, 'viewerUrl' | 'fileUrl'>};
+type Props = NativeStackScreenProps<GalleryStackParamList, 'ModelDetail'> & {gateway: Pick<GatewayPort, 'modelLinks'>};
 
 export function ModelDetailScreen({route, navigation, gateway}: Props) {
   const {id} = route.params;
@@ -25,6 +25,22 @@ export function ModelDetailScreen({route, navigation, gateway}: Props) {
   // Off while a finger is on the model, so dragging up/down orbits instead of scrolling.
   const [scrollEnabled, setScrollEnabled] = useState(true);
   const viewerRef = useRef<ModelViewerHandle>(null);
+  const [viewer, setViewer] = useState<string | null>(null);
+  const [viewerError, setViewerError] = useState<string | null>(null);
+
+  // The 3D page opens with a ticket for this one model; the phone's token never goes into an address.
+  const loadViewer = useCallback(async () => {
+    if (!target) return;
+    setViewerError(null);
+    try {
+      setViewer((await gateway.modelLinks(target, id)).viewer);
+    } catch (e) {
+      setViewerError(e instanceof Error ? e.message : String(e));
+    }
+  }, [gateway, target, id]);
+  useEffect(() => {
+    void loadViewer();
+  }, [loadViewer]);
 
   if (!model || !target) {
     return (
@@ -48,28 +64,34 @@ export function ModelDetailScreen({route, navigation, gateway}: Props) {
     ]);
 
   // AR: iOS opens the USDZ in AR Quick Look; Android hands the GLB to Scene Viewer.
-  const openAr = () => {
-    if (Platform.OS === 'ios' && model.files.usdz) return Linking.openURL(gateway.fileUrl(target, id, 'usdz'));
+  const openAr = async () => {
+    let links: Awaited<ReturnType<GatewayPort['modelLinks']>>;
+    try {
+      links = await gateway.modelLinks(target, id); // fresh: the one from opening the screen may have expired
+    } catch (e) {
+      return Alert.alert('AR unavailable', e instanceof Error ? e.message : String(e));
+    }
+    if (Platform.OS === 'ios' && model.files.usdz) return Linking.openURL(links.file('usdz'));
     // A lighter copy (textures ≤ 2048 px) exists when the viewer GLB keeps 4K textures: Scene Viewer shows those grey.
     const kind = model.files.arGlb ? 'arGlb' : 'glb';
     // Scene Viewer caches by URL: tag it with the file hash so a re-processed GLB is fetched again.
     const version = model.files[kind]?.sha256.slice(0, 12);
-    const glbUrl = gateway.fileUrl(target, id, kind);
-    return openSceneViewer(version ? `${glbUrl}${glbUrl.includes('?') ? '&' : '?'}v=${version}` : glbUrl);
+    return openSceneViewer(version ? `${links.file(kind)}&v=${version}` : links.file(kind));
   };
 
-  const viewer = gateway.viewerUrl(target, id);
   return (
     <Screen testID="model-detail" padded={false}>
       <ScrollView testID="model-detail-scroll" scrollEnabled={scrollEnabled} contentContainerStyle={{padding: spacing.lg, gap: spacing.lg}}>
         <AppText testID="model-title" variant="title">
           {model.title}
         </AppText>
-        <ModelViewer
-          ref={viewerRef}
-          uri={`${viewer}${viewer.includes('?') ? '&' : '?'}embed=1`}
-          onInteraction={active => setScrollEnabled(!active)}
-        />
+        {viewer ? (
+          <ModelViewer ref={viewerRef} uri={`${viewer}&embed=1`} onInteraction={active => setScrollEnabled(!active)} />
+        ) : viewerError ? (
+          <Banner testID="viewer-unavailable" tone="danger" title="Couldn't open the 3D view" message={viewerError} actionLabel="Retry" onAction={loadViewer} />
+        ) : (
+          <View style={{height: 380}} />
+        )}
         <Button
           testID="model-ar"
           title="View in AR"

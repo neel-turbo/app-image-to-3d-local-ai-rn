@@ -6,7 +6,7 @@ import {Provider as ReduxProvider} from 'react-redux';
 import {DatadogProvider} from '@datadog/mobile-react-native';
 import {DdRumReactNavigationTracking} from '@datadog/mobile-react-navigation';
 import {AnalyticsContextProvider, createAnalyticsMiddleware, createDatadogConfiguration} from '@threed/analytics';
-import {MINI_APPS, OTA_PREFIX} from '@threed/contracts';
+import {MINI_APPS} from '@threed/contracts';
 import {createOtaController, installCodeSigningVerification, moduleFederationRuntime, OtaProvider, type FederationRuntime} from '@threed/ota';
 import {createAppStore, type AppStore} from '@threed/store';
 import {ThemeProvider, createTheme} from '@threed/theme';
@@ -32,6 +32,7 @@ export function createShell({services = createShellServices(), runtime = moduleF
     createAppStore({
       services,
       storage: services.storage,
+      secrets: services.secrets,
       middleware: [createAnalyticsMiddleware(services.analytics)],
     });
   const ota = createOtaController({
@@ -43,10 +44,10 @@ export function createShell({services = createShellServices(), runtime = moduleF
     devHost: config.devServerHost,
   });
   if (!codeSigningInstalled && !config.useDevServers) {
-    installCodeSigningVerification({isOtaUrl: url => url.includes(`${OTA_PREFIX}/bundles/`), mode: __DEV__ ? 'lax' : 'strict'});
+    installCodeSigningVerification({mode: __DEV__ ? 'lax' : 'strict'});
     codeSigningInstalled = true;
   }
-  const bootstrapDeps: BootstrapDeps = {storage: services.storage, ota, defaultGatewayUrl: config.defaultGatewayUrl};
+  const bootstrapDeps: BootstrapDeps = {storage: services.storage, secrets: services.secrets, ota, defaultGatewayUrl: config.defaultGatewayUrl};
   return {store: appStore, services, ota, bootstrapDeps};
 }
 
