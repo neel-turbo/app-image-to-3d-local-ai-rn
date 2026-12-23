@@ -354,10 +354,14 @@ export async function buildApp(deps: AppDeps) {
     };
     send({type: 'hello', gatewayName: config.name});
     for (const job of queue.list()) if (job.state === 'queued' || job.state === 'running') send({type: 'job', job});
+    // One after the other: checking may read devices.json (a phone removed with `pnpm devices`),
+    // and updates must still arrive in order.
+    let sending: Promise<unknown> = Promise.resolve();
     const onUpdate = (job: JobStatus) => {
-      void pairing.verify(token); // notices phones removed with `pnpm devices`
-      dropIfUnpaired();
-      send({type: 'job', job});
+      sending = sending
+        .then(() => pairing.verify(token))
+        .then(paired => (paired ? send({type: 'job', job}) : socket.close(4401, 'Unpaired')))
+        .catch(() => undefined);
     };
     queue.on('update', onUpdate);
     liveSockets.add(dropIfUnpaired);
@@ -465,12 +469,13 @@ export async function buildApp(deps: AppDeps) {
     reply.header('content-type', 'text/javascript; charset=utf-8').header('cache-control', 'public, max-age=86400').send(createReadStream(modelViewerJs)),
   );
 
-  app.get<{Params: {id: string}; Querystring: {embed?: string}}>('/viewer/:id', async (req, reply) => {
+  app.get<{Params: {id: string}; Querystring: {embed?: string; ticket?: string}}>('/viewer/:id', async (req, reply) => {
     const model = await models.get(req.params.id);
     if (!model) throw httpError(404, 'not_found', 'Model not found');
     // Files are served as immutable, so the URL carries the file's hash: a re-processed model gets a new URL.
     // The page gets a ticket for this one model, never the phone's token.
-    const {ticket} = tickets.issue(model.id);
+    // Opened with a ticket: the page keeps that one, so a ticket can't be renewed by loading the page.
+    const ticket = tickets.verify(req.query.ticket, model.id) ? req.query.ticket! : tickets.issue(model.id).ticket;
     const file = (kind: ModelFileKind) => `${ROUTES.modelFile(model.id, kind)}?v=${model.files[kind]?.sha256.slice(0, 12) ?? ''}&ticket=${ticket}`;
     return sendViewer(reply, {
       title: model.title,

@@ -198,7 +198,7 @@ const TICKET_WINDOW_MS = 60 * 60_000;
  */
 export class FileTickets {
   private readonly key = randomBytes(32);
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(private readonly now: () => number = () => Date.now()) {}
 
   private sign(modelId: string, exp: number) {
     return createHmac('sha256', this.key).update(`${modelId}|${exp}`).digest('base64url');

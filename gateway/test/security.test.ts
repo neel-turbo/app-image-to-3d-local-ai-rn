@@ -9,6 +9,7 @@ import path from 'node:path';
 import WebSocket from 'ws';
 import type {ModelSummary} from '@threed/contracts';
 import {PUBLIC_ROUTES} from '../src/app';
+import {PairingManager} from '../src/auth';
 import {JobQueue, MAX_PENDING_JOBS} from '../src/jobs/queue';
 import {CaptureStore, MAX_PHOTOS_PER_CAPTURE} from '../src/storage/captures';
 import {photoBlob, startGateway, tempDir} from './helpers';
@@ -143,6 +144,25 @@ describe('the phone token stays out of pages and addresses', () => {
   });
 });
 
+describe('a ticket cannot be renewed', () => {
+  it('by loading the 3D page with it, over and over', async () => {
+    const model = await makeModel();
+    const hour = 60 * 60_000;
+    const start = Math.ceil(Date.now() / hour) * hour + 60_000; // just after the hour
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      const {ticket} = (await (await fetch(`${gw.base}/api/v1/models/${model.id}/ticket`, {headers: auth()})).json()) as {ticket: string};
+      const page = async (init?: RequestInit) => (await fetch(`${gw.base}/viewer/${model.id}?ticket=${ticket}`, init)).text();
+      clock.mockReturnValue(start + hour); // still valid, but a new one would last longer
+      expect(new Set((await page()).match(/ticket=[^"&]+/g))).toEqual(new Set([`ticket=${ticket}`]));
+      clock.mockReturnValue(start + 2 * hour);
+      expect((await fetch(`${gw.base}/viewer/${model.id}?ticket=${ticket}`)).status).toBe(401);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
+
 describe('unpairing', () => {
   it('ends access on the Mac, closes the live socket, and leaves other phones alone', async () => {
     const other = await gw.pairing.pair(gw.pairing.currentCode(), 'device-2', 'Other', '10.0.0.2');
@@ -157,6 +177,23 @@ describe('unpairing', () => {
     expect(await stillPaired()).toBe(401);
     expect((await fetch(`${gw.base}/api/v1/models`, {headers: auth()})).status).toBe(401);
     expect((await fetch(`${gw.base}/api/v1/models`, {headers: {authorization: `Bearer ${(other as {token: string}).token}`}})).status).toBe(200);
+  });
+});
+
+describe('a phone removed on the Mac while it is connected', () => {
+  it('gets no further updates', async () => {
+    const ws = new WebSocket(`${gw.base.replace('http', 'ws')}/api/v1/events`, {headers: auth()});
+    const events: Array<{type: string}> = [];
+    ws.on('message', d => events.push(JSON.parse(String(d))));
+    const closed = new Promise<number>(resolve => ws.on('close', resolve));
+    await new Promise(resolve => ws.once('message', resolve));
+    const cli = new PairingManager(gw.dataDir); // `pnpm devices remove all` is another process
+    await cli.load();
+    await new Promise(r => setTimeout(r, 1100));
+    await cli.revokeAll();
+    gw.queue.enqueue('cap_x', 'image-to-3d', async () => ({modelId: 'mdl_x'}));
+    expect(await closed).toBe(4401);
+    expect(events.map(e => e.type)).toEqual(['hello']);
   });
 });
 

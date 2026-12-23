@@ -14,7 +14,7 @@ trade-offs that remain on purpose.
 | **Gateway access** | Every route needs a paired phone unless it is on a short public list (`PUBLIC_ROUTES` in `gateway/src/app.ts`). The check looks at the route the server matched, not at the text of the address. A test fails if the list changes. |
 | **Pairing** | A 6-digit code from `crypto.randomInt`, single-use, rotates every 10 minutes, checked in constant time. 5 wrong guesses per minute per address. After 10 wrong guesses from the whole network the code is replaced and pairing pauses (30 s, then longer each time, up to 15 min). Web pages can't send pairing requests. |
 | **Device tokens** | 256-bit random tokens. The Mac stores only their SHA-256 hash; the phone keeps its token in the iOS Keychain / Android Keystore. Sent in a header, never in an address. |
-| **Removing a phone** | **Unpair** in the app, or `pnpm devices remove <number>` on the Mac. Takes effect within a second, also for open connections. |
+| **Removing a phone** | **Unpair** in the app, or `pnpm devices remove <number>` on the Mac. Takes effect within a second; an open connection gets no further updates. |
 | **3D page and AR viewers** | They get a ticket for one model's files: read-only, 1–2 hours, cancelled when the gateway restarts. The page's Content-Security-Policy allows its own script and files, and no other site. |
 | **Share links** | 128-bit random link id, stored only as a hash, expires (24 h default, 7 days max), revoked on request or when the model is deleted. Read-only, one model. |
 | **Uploads** | JPEG/PNG only, checked by the file's own signature; 40 MB per photo, 200 photos per capture, 10 builds waiting; SHA-256 re-checked; rejected uploads are deleted. |
