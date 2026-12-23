@@ -2,6 +2,7 @@
   "name": "threed-superapp",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Photo-to-3D super app: React Native shell + Re.Pack mini apps + local Mac AI gateway (Ollama, ComfyUI, Apple Object Capture).",
   "packageManager": "pnpm@10.28.0",
   "engines": {

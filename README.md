@@ -305,3 +305,7 @@ All commands are explained in [docs/SETUP.md](docs/SETUP.md).
 | AI tips are always the same | You're on the fake gateway. Use `pnpm start --real`. |
 
 More fixes: [docs/SETUP.md → Troubleshooting](docs/SETUP.md#troubleshooting).
+
+## License
+
+[MIT](LICENSE) © 2026 neel-turbo
