@@ -14,6 +14,7 @@ import {
   shotUploaded,
   uploadStarted,
   multiViewOrder,
+  neighbourShot,
 } from '@threed/store';
 import {assistContextFor, assistShot, type NormRect, type ShotPose} from '@threed/store';
 import {analyzeSubject} from './subject';
@@ -35,10 +36,12 @@ export const processShot = createAppAsyncThunk(
     // analyzePhoto first: its decode is cached and reused by processSubject().
     const [metrics, sha256] = await Promise.all([extra.math.analyzePhoto(path), extra.math.sha256File(path).catch(() => undefined)]);
     const subject = metrics.issue === 'unreadable' ? undefined : await analyzeSubject(extra, path, getState().capture.mode, hint);
-    const previous = [...selectUsableShots(getState())].reverse().find(s => s.id !== id && s.metrics?.hash);
-    const comparison =
-      previous?.metrics && metrics.issue !== 'unreadable' ? extra.math.compareShots(previous.metrics.hash, metrics.hash) : undefined;
-    dispatch(shotAnalyzed({id, metrics, comparison, sha256, subject}));
+    const {mode, target} = getState().capture;
+    const others = selectUsableShots(getState()).filter(s => s.id !== id && s.metrics?.hash);
+    const neighbour = metrics.issue === 'unreadable' ? null : neighbourShot(others, pose);
+    const comparison = neighbour ? extra.math.compareShots(neighbour.shot.metrics!.hash, metrics.hash) : undefined;
+    const overlap = neighbour ? {mode, turned: neighbour.turned, step: 360 / target.perRing, reference: neighbour.shot.subject} : undefined;
+    dispatch(shotAnalyzed({id, metrics, comparison, overlap, sha256, subject}));
     return selectShots(getState()).find(s => s.id === id)!;
   },
 );

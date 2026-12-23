@@ -80,11 +80,19 @@ export function orbitAdvice({pose, ring, ringShots, step = 30}: {pose: ShotPose 
 /**
  * Multi-view upload order: Hunyuan3D-2mv wants front, left, back, right, where
  * "left" is the photo from the object's left side — a quarter turn to the right
- * from the front. The app asks the user to walk right; if the motion sensors say
- * they walked left, the two side photos swap. Returns indices into `shots`.
+ * from the front. When the motion sensors know where all four were taken, each goes
+ * to the side it was taken from, so walking left or retaking one photo is fine.
+ * Otherwise the order they were taken in counts (the app asks to walk right).
+ * Returns indices into `shots`.
  */
 export function multiViewOrder(shots: Array<{pose?: ShotPose}>): number[] {
-  const [a, b] = [shots[0]?.pose, shots[1]?.pose];
+  const front = shots[0]?.pose;
+  if (front && shots.length === 4 && shots.every(s => s.pose?.session === front.session)) {
+    const sides = shots.map(s => Math.round((((-turn(front.heading, s.pose!.heading)) % 360) + 360) / 90) % 4);
+    const order = [0, 1, 2, 3].map(side => sides.indexOf(side));
+    if (!order.includes(-1)) return order;
+  }
+  const [a, b] = [front, shots[1]?.pose];
   // Walking right turns the camera's heading down (negative turn).
   const walkedLeft = !!a && !!b && a.session === b.session && turn(a.heading, b.heading) > 0;
   return walkedLeft ? [0, 3, 2, 1] : [0, 1, 2, 3];

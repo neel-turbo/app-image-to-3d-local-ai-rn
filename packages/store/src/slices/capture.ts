@@ -2,6 +2,7 @@ import {createSelector, createSlice, type PayloadAction} from '@reduxjs/toolkit'
 import type {AssistResponse, CaptureMode, JobStatus} from '@threed/contracts';
 import {assessSubject, medianArea, type SubjectInfo} from '../framing';
 import type {ShotPose} from '../orbit';
+import {assessOverlap, type OverlapContext} from '../overlap';
 import type {PhotoMetrics, ShotComparison} from '../types';
 
 export type ShotStatus = 'analyzing' | 'accepted' | 'warning' | 'rejected' | 'uploaded';
@@ -69,13 +70,13 @@ export const initialCaptureState: CaptureState = {
  * Turns the numbers computed natively into a decision + coaching text.
  * (The heavy maths happened in C++ / on-device ML; this is just policy.)
  * Fix-first order: unreadable photo → object missing/cut off/too far →
- * no overlap → warnings.
+ * no overlap (see overlap.ts) → warnings.
  */
 export function shotVerdict(
   metrics: PhotoMetrics,
   comparison?: ShotComparison,
   subject?: SubjectInfo,
-  context: {medianArea?: number} = {},
+  context: {medianArea?: number; overlap?: OverlapContext} = {},
 ): {status: ShotStatus; feedback: string} {
   switch (metrics.issue) {
     case 'unreadable':
@@ -89,12 +90,8 @@ export function shotVerdict(
   }
   const object = subject ? assessSubject(subject, context) : null;
   if (object?.severity === 'reject') return {status: 'rejected', feedback: object.message};
-  if (comparison?.advice === 'too-similar') {
-    return {status: 'rejected', feedback: 'Almost identical to the last shot — step ~10° around the object.'};
-  }
-  if (comparison?.advice === 'too-far') {
-    return {status: 'warning', feedback: 'Big jump from the last shot — take one in between for overlap.'};
-  }
+  const overlap = assessOverlap(comparison, subject, context.overlap);
+  if (overlap) return overlap;
   if (object?.severity === 'warn') return {status: 'warning', feedback: object.message};
   if (metrics.issue === 'low-contrast') {
     return {status: 'warning', feedback: 'Low texture — place the object on a patterned surface.'};
@@ -126,7 +123,7 @@ export const captureSlice = createSlice({
     },
     shotAnalyzed(
       state,
-      action: PayloadAction<{id: string; metrics: PhotoMetrics; comparison?: ShotComparison; sha256?: string; subject?: SubjectInfo}>,
+      action: PayloadAction<{id: string; metrics: PhotoMetrics; comparison?: ShotComparison; overlap?: OverlapContext; sha256?: string; subject?: SubjectInfo}>,
     ) {
       const shot = state.shots.find(s => s.id === action.payload.id);
       if (!shot) return;
@@ -136,6 +133,7 @@ export const captureSlice = createSlice({
         .map(s => (s.subject?.found ? s.subject.areaFraction : NaN));
       const verdict = shotVerdict(action.payload.metrics, action.payload.comparison, action.payload.subject, {
         medianArea: state.mode === 'photogrammetry' ? medianArea(others) : undefined,
+        overlap: action.payload.overlap,
       });
       shot.metrics = action.payload.metrics;
       shot.comparison = action.payload.comparison;
