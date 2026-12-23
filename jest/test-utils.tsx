@@ -12,7 +12,7 @@ import type {GatewayEvent, HealthResponse, JobStatus, ModelSummary} from '@three
 import {AnalyticsContextProvider} from '@threed/analytics';
 import {createFakeMath} from '@threed/native-math';
 import {createFakeSegmenter} from '@threed/native-vision';
-import {createAppStore, type AnalyticsPort, type AppServices, type AppStore, type GatewayPort, type KeyValueStorage, type RootState, type SharePort} from '@threed/store';
+import {createAppStore, type AnalyticsPort, type AppServices, type AppStore, type GatewayPort, type KeyValueStorage, type RootState, type SecretStore, type SharePort} from '@threed/store';
 import {ThemeProvider} from '@threed/theme';
 
 export const HEALTH: HealthResponse = {
@@ -83,8 +83,13 @@ export function createFakeGateway(): FakeGateway {
     })),
     createShareLink: jest.fn(async (t, id: string) => ({url: `${t.baseUrl}/s/share-${id}`, expiresAt: '2026-10-15T10:00:00.000Z'})),
     revokeShareLinks: jest.fn(async () => undefined),
-    viewerUrl: jest.fn((t, id: string) => `${t.baseUrl}/viewer/${id}?token=${t.token}`),
-    fileUrl: jest.fn((t, id: string, kind: string) => `${t.baseUrl}/api/v1/models/${id}/files/${kind}?token=${t.token}`),
+    checkPairing: jest.fn(async () => true),
+    unpair: jest.fn(async () => undefined),
+    fileSource: jest.fn((t, id: string, kind: string) => ({uri: `${t.baseUrl}/api/v1/models/${id}/files/${kind}`, headers: {authorization: `Bearer ${t.token}`}})),
+    modelLinks: jest.fn(async (t, id: string) => ({
+      viewer: `${t.baseUrl}/viewer/${id}?ticket=ticket-${id}`,
+      file: (kind: string) => `${t.baseUrl}/api/v1/models/${id}/files/${kind}?ticket=ticket-${id}`,
+    })),
     emit: (event: GatewayEvent) => listeners.forEach(l => l(event)),
   };
   return gw as unknown as FakeGateway;
@@ -140,12 +145,25 @@ export const PAIRED_CONNECTION: Partial<RootState['connection']> = {
   status: 'online',
 };
 
+type Saved = {owner: string; secret: string} | null;
+/** The phone's vault; `value` is what it holds. */
+export function createMemorySecrets(initial: Saved = null): jest.Mocked<SecretStore> & {value: Saved} {
+  const vault: jest.Mocked<SecretStore> & {value: Saved} = {
+    value: initial,
+    get: jest.fn(async (): Promise<Saved> => vault.value),
+    set: jest.fn(async (owner: string, secret: string) => void (vault.value = {owner, secret})),
+    clear: jest.fn(async () => void (vault.value = null)),
+  };
+  return vault;
+}
+
 export function createTestStore({
   services = createTestServices(),
   paired = false,
   storage,
-}: {services?: AppServices; paired?: boolean; storage?: KeyValueStorage} = {}): AppStore {
-  const store = createAppStore({services, storage, persistDebounceMs: 0});
+  secrets,
+}: {services?: AppServices; paired?: boolean; storage?: KeyValueStorage; secrets?: SecretStore} = {}): AppStore {
+  const store = createAppStore({services, storage, secrets, persistDebounceMs: 0});
   if (paired) {
     store.dispatch({type: 'connection/gatewayUrlSet', payload: PAIRED_CONNECTION.gatewayUrl});
     store.dispatch({type: 'connection/paired', payload: {token: 'tok-1', gatewayName: 'Test Mac'}});

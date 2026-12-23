@@ -97,6 +97,38 @@ TEST("exif: little/big endian orientation, non-JPEG and missing tag") {
   EXPECT_EQ(readExifOrientation(fx("does-not-exist.jpg")), 1);
 }
 
+TEST("exif: damaged offsets and random bytes never read outside the buffer") {
+  // IFD offset 0xFFFFFFFF: adding 2 to it wraps to 1 where size_t is 32 bits.
+  std::vector<uint8_t> far = {0xFF, 0xD8, 0xFF, 0xE1, 0, 24, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', 42, 0, 0xFF, 0xFF, 0xFF, 0xFF, 1, 0, 0x12, 0x01, 3, 0, 1, 0};
+  EXPECT_EQ(parseExifOrientation(far.data(), far.size()), 1);
+  uint32_t seed = 7;
+  auto next = [&] { return seed = seed * 1664525u + 1013904223u; };
+  for (int round = 0; round < 20000; ++round) {
+    std::vector<uint8_t> d(far.begin(), far.end());
+    d.resize(far.size() + next() % 40);
+    for (size_t i = far.size(); i < d.size(); ++i) d[i] = static_cast<uint8_t>(next() >> 24);
+    for (int k = 0; k < 4; ++k) d[2 + next() % (d.size() - 2)] = static_cast<uint8_t>(next() >> 24);
+    const std::vector<uint8_t> exact(d.begin(), d.end());  // no spare capacity: AddressSanitizer sees any overrun
+    const int o = parseExifOrientation(exact.data(), exact.size());
+    EXPECT(o >= 1 && o <= 8);
+  }
+}
+
+TEST("decode: a small file claiming a huge picture is refused before allocating") {
+  EXPECT(isDecodableSize(12000, 9000));  // 108 MP phone photo
+  EXPECT(!isDecodableSize(50000, 50000));
+  EXPECT(!isDecodableSize(2147483647, 2147483647));
+  EXPECT(!isDecodableSize(0, 100));
+  // Valid PNG header for 60000 x 60000, then nothing.
+  const uint8_t png[] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0xEA, 0x60, 0, 0, 0xEA, 0x60, 8, 2, 0, 0, 0, 0, 0, 0, 0};
+  const std::string file = "threed-huge.png";
+  FILE* f = std::fopen(file.c_str(), "wb");
+  std::fwrite(png, 1, sizeof png, f);
+  std::fclose(f);
+  EXPECT(decodeImageFile(file, 3).empty());
+  std::remove(file.c_str());
+}
+
 TEST("png: write + read round trip (gray and RGBA)") {
   Image8 g = Image8::make(5, 3, 1);
   for (size_t i = 0; i < g.pixels.size(); ++i) g.pixels[i] = static_cast<uint8_t>(i * 17);

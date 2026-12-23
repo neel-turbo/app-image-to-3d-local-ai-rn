@@ -52,6 +52,8 @@ catalog:
   '@dr.pogodin/react-native-fs': 2.40.3
   # Choosing photos from the phone's gallery (system Photo Picker: no storage permission).
   react-native-image-picker: 8.2.1
+  # Keychain / Keystore for the pairing token (shell only)
+  react-native-keychain: 11.0.0
   # Vector icons (Lucide, drawn with SVG) and gradients for the UI.
   react-native-svg: 15.15.5
   lucide-react-native: 1.52.0
@@ -77,12 +79,46 @@ onlyBuiltDependencies:
   - esbuild
   - '@datadog/mobile-react-native'
 
-# Security fixes for build-time / unused transitive dependencies (pnpm audit):
-#  - undici, adm-zip: Module Federation's type plugin (runs on the Mac at build time only)
-#  - @grpc/grpc-js: Firebase's web Firestore SDK (not used by the app; native SDKs are)
-# Not overridable: braces (Metro, unused — no fixed release) and uuid 7 in the
-# bootsplash generator (the advisory covers v3/v5/v6 only; it uses v4).
+# Security fixes for transitive dependencies (pnpm audit, December 2026). Each entry only
+# replaces the vulnerable range, so it stops applying by itself once upstream moves on.
 overrides:
-  '@module-federation/dts-plugin>undici': 7.30.0
+  # In the gateway (it listens on your Wi-Fi) and the dev servers
+  'ws@>=8.0.0 <8.23.0': 8.23.4
+  'ws@>=7.0.0 <7.5.14': 7.5.14
+  'ws@>=6.0.0 <6.2.7': 6.2.7
+  'fast-uri@>=4.0.0 <4.2.3': 4.2.4
+  'fast-uri@>=3.0.0 <3.1.9': 3.1.9
+  'body-parser@>=2.0.0 <2.4.0': 2.4.0
+  'qs@>=6.7.0 <6.16.1': 6.17.2
+  'http-proxy-middleware@>=3.0.0 <3.0.11': 3.0.11
+  'follow-redirects@>=1.16.0 <1.16.2': 1.16.3
+  # Build tools that run on your Mac
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.2
+  'glob@>=14.0.0 <14.0.6': 14.0.6
+  'minimatch@>=10.0.0 <11.0.8': 11.0.22
+  'undici@>=7.0.0 <7.30.1': 7.30.1
+  'image-size@<2.0.3': 2.0.4
+  'terser@>=5.0.0 <5.51.3': 5.51.4
+  'semver@>=7.0.0 <7.8.6': 7.8.6
+  'semver@>=6.0.0 <6.3.2': 6.3.2
+  'joi@>=17.1.1 <17.13.9': 17.13.9
+  'fast-xml-parser@<5.12.1': 5.12.1
   '@module-federation/dts-plugin>adm-zip': 0.6.1
+  # Splash-screen generator (react-native-bootsplash): newer releases of its own helpers
+  '@expo/config-plugins@<58.0.15': 58.0.15
+  'node-html-parser@<9.0.22': 9.0.22
+  'plist@<5.0.1': 5.0.1
+  # Shipped inside packages but unused here (Firebase web SDK, Cesium)
+  'websocket-driver@<0.8.3': 0.8.3
+  're2js@>=2.2.0 <2.8.7': 2.12.0
+  'react-native-svg>css-select': 7.0.0 # only used by its CSS-in-SVG add-on, which the app doesn't import
+  'dompurify@<3.5.0': 3.5.2
   '@firebase/firestore>@grpc/grpc-js': 1.13.6
+
+# Reviewed and accepted (docs/SECURITY.md explains each), so `pnpm audit` only shows news.
+auditConfig:
+  ignoreGhsas:
+    # stream-json 1.x: Detox reads its own log files with it (your Mac only); 3.x can't be required by Detox.
+    - GHSA-528h-pc64-c93x
+    - GHSA-hqr4-qq8f-hg3x
+    - GHSA-mjw6-4jj6-33hc

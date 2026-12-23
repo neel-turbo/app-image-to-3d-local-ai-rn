@@ -12,7 +12,7 @@ const manifest: OtaManifest = {
   hostVersion: '1.0.0',
   apps: {
     profile: {name: 'profile', version: '2.0.0', entry: 'e2', fallbacks: [{version: '1.0.0', entry: 'e1'}]},
-    gallery: {name: 'gallery', version: '1.0.0', entry: 'g1', fallbacks: []},
+    gallery: {name: 'gallery', version: '1.2.0', entry: 'g1', fallbacks: []},
   },
 };
 

@@ -12,6 +12,12 @@ export const sceneViewerIntent = (glbUrl: string) => {
 };
 
 /**
+ * Only Scene Viewer, nothing else. The 3D page can ask for any `intent://` address,
+ * and a page is not to be trusted with starting apps or opening other links.
+ */
+export const isSceneViewerIntent = (uri: string) => /^intent:\/\/arvr\.google\.com\/scene-viewer\/[^#]*#Intent;/i.test(uri);
+
+/**
  * Opens an `intent://` URI. Linking.openURL can't (RN does ACTION_VIEW on the raw
  * URI and throws "Could not open URL"), so this goes through the host's native
  * IntentLauncher, which parses it with Intent.parseUri.
@@ -19,11 +25,13 @@ export const sceneViewerIntent = (glbUrl: string) => {
 export async function openIntentUri(uri: string): Promise<void> {
   const launcher = NativeModules.IntentLauncher as IntentLauncher | undefined;
   try {
+    if (!isSceneViewerIntent(uri)) throw new Error('Not an AR link');
     if (Platform.OS === 'android' && launcher) return await launcher.openIntentUri(uri);
     // Older host without the module: open the https fallback instead.
     const fallback = /S\.browser_fallback_url=([^;]+)/.exec(uri)?.[1];
-    if (!fallback) throw new Error('No fallback URL');
-    await Linking.openURL(decodeURIComponent(fallback));
+    const url = fallback ? decodeURIComponent(fallback) : '';
+    if (!url.startsWith('https://arvr.google.com/')) throw new Error('No fallback URL');
+    await Linking.openURL(url);
   } catch {
     Alert.alert('AR unavailable', 'Install or update the Google app and Google Play Services for AR to view models in AR.');
   }

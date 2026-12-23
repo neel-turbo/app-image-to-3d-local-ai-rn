@@ -6,14 +6,17 @@ import {Analytics, createConsoleProvider, createDatadogProvider, type AnalyticsP
 import {createGatewayClient, createZeroconfDiscovery, type ZeroconfLike} from '@threed/local-link';
 import {createFakeMath, createNativeMath, isNativeMathAvailable} from '@threed/native-math';
 import {createFakeSegmenter, createSubjectSegmenter} from '@threed/native-vision';
-import type {AppServices, KeyValueStorage} from '@threed/store';
+import type {AppServices, KeyValueStorage, SecretStore} from '@threed/store';
 import {config} from './config';
 import {E2E_SAMPLE_JPEG_BASE64} from './e2e/samplePhoto';
 import {createFakePhotoPicker, createPhotoPicker} from './photoPicker';
+import {createKeychainSecrets} from './secrets';
 import {createFakeShare, createShareService} from './share';
 
 export interface ShellServices extends AppServices {
   storage: KeyValueStorage;
+  /** Keychain / Keystore for the pairing token; null keeps it in `storage`. */
+  secrets?: SecretStore | null;
   analytics: Analytics;
 }
 
@@ -54,6 +57,7 @@ export function createShellServices(): ShellServices {
     }),
     discovery: createZeroconfDiscovery(() => new Zeroconf() as unknown as ZeroconfLike),
     storage: AsyncStorage,
+    secrets: config.e2e ? null : createKeychainSecrets(),
     now: () => Date.now(),
     randomId,
   };

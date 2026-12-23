@@ -148,9 +148,26 @@ jest.mock('react-native-zeroconf', () => {
   };
 });
 
+// --- Keychain / Keystore (in-memory) -------------------------------------------
+jest.mock('react-native-keychain', () => {
+  const vault = new Map();
+  return {
+    __esModule: true,
+    ACCESSIBLE: {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 'AccessibleAfterFirstUnlockThisDeviceOnly'},
+    STORAGE_TYPE: {AES_GCM_NO_AUTH: 'KeystoreAESGCM_NoAuth'},
+    getGenericPassword: jest.fn(async ({service}) => vault.get(service) ?? false),
+    setGenericPassword: jest.fn(async (username, password, {service}) => {
+      vault.set(service, {service, username, password});
+      return {service, storage: 'mock'};
+    }),
+    resetGenericPassword: jest.fn(async ({service}) => vault.delete(service)),
+    __vault: vault,
+  };
+});
+
 // --- Sharing (shell native modules) ------------------------------------------
 jest.mock('react-native-image-picker', () => ({__esModule: true, launchImageLibrary: jest.fn(async () => ({didCancel: true}))}));
-jest.mock('react-native-share', () =>({__esModule: true, default: {open: jest.fn(async () => ({success: true, message: 'ok'}))}}));
+jest.mock('react-native-share', () => ({__esModule: true, default: {open: jest.fn(async () => ({success: true, message: 'ok'}))}}));
 jest.mock('@dr.pogodin/react-native-fs', () => ({
   __esModule: true,
   CachesDirectoryPath: '/cache',

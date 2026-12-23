@@ -10,7 +10,7 @@ import {fetchModels, selectGalleryError, selectGalleryStatus, selectModels} from
 import {formatBytes, formatDate, kindLabel} from '../format';
 import type {GalleryStackParamList} from '../types';
 
-export function GalleryListScreen({fileUrl}: {fileUrl: GatewayPort['fileUrl']}) {
+export function GalleryListScreen({fileSource}: {fileSource: GatewayPort['fileSource']}) {
   useTrackScreen('Gallery');
   const dispatch = useAppDispatch();
   const navigation = useNavigation<NativeStackNavigationProp<GalleryStackParamList>>();
@@ -89,7 +89,7 @@ export function GalleryListScreen({fileUrl}: {fileUrl: GatewayPort['fileUrl']}) 
               borderColor: colors.border,
             })}>
             {item.files.thumbnail ? (
-              <Image source={{uri: fileUrl(paired, item.id, 'thumbnail')}} style={{width: '100%', aspectRatio: 1}} />
+              <Image source={fileSource(paired, item.id, 'thumbnail')} style={{width: '100%', aspectRatio: 1}} />
             ) : (
               <View
                 style={{

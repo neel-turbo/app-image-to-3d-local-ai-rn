@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {EventEmitter} from 'node:events';
-import {extractToken} from '../src/auth';
+import {bearerToken, FileTickets, PairingManager, queryToken} from '../src/auth';
 import {JobQueue} from '../src/jobs/queue';
 import {loadConfig} from '../src/config';
 import {classifyKeys, profileCheckpoint, profileFromName, readSafetensorsKeys} from '../src/services/checkpoints';
@@ -536,7 +537,7 @@ describe('3D viewer page', () => {
   });
 
   it('the page script is valid JavaScript', () => {
-    const script = html.split('<script>')[1]!.split('</script>')[0]!;
+    const script = html.split(/<script nonce="[^"]*">/)[1]!.split('</script>')[0]!;
     expect(() => new Function(script)).not.toThrow();
   });
 });
@@ -576,11 +577,101 @@ describe('mock GLB', () => {
   });
 });
 
-describe('extractToken', () => {
-  it('reads bearer headers and ?token=', () => {
-    expect(extractToken({authorization: 'Bearer abc'}, {})).toBe('abc');
-    expect(extractToken({}, {token: 'q'})).toBe('q');
-    expect(extractToken({authorization: 'Basic x'}, {})).toBeNull();
+describe('credentials', () => {
+  it('reads bearer headers, and ?token= separately', () => {
+    expect(bearerToken({authorization: 'Bearer abc'})).toBe('abc');
+    expect(bearerToken({authorization: 'Basic x'})).toBeNull();
+    expect(bearerToken({authorization: 'Bearer '})).toBeNull();
+    expect(queryToken({token: 'q'})).toBe('q');
+    expect(queryToken({token: ['a', 'b']})).toBeNull();
+    expect(queryToken(undefined)).toBeNull();
+  });
+
+  it('a ticket opens one model, until it expires', () => {
+    let now = Date.parse('2026-12-01T10:20:00Z');
+    const tickets = new FileTickets(() => now);
+    const {ticket, expiresAt} = tickets.issue('mdl_a');
+    expect(expiresAt).toBe('2026-12-01T12:00:00.000Z');
+    expect(tickets.issue('mdl_a').ticket).toBe(ticket); // same hour, same address: cached files are reused
+    expect(tickets.verify(ticket, 'mdl_a')).toBe(true);
+    expect(tickets.verify(ticket, 'mdl_b')).toBe(false);
+    const [exp, mac] = ticket.split('.') as [string, string];
+    expect(tickets.verify(`${Number(exp) + 3_600_000}.${mac}`, 'mdl_a')).toBe(false); // expiry is signed
+    expect(tickets.verify(`${ticket}x`, 'mdl_a')).toBe(false);
+    expect(tickets.verify([ticket], 'mdl_a')).toBe(false);
+    expect(tickets.verify(undefined, 'mdl_a')).toBe(false);
+    expect(new FileTickets(() => now).verify(ticket, 'mdl_a')).toBe(false); // another run has another key
+    now = Date.parse('2026-12-01T12:00:00Z');
+    expect(tickets.verify(ticket, 'mdl_a')).toBe(false);
+  });
+});
+
+describe('PairingManager', () => {
+  let dir: string;
+  let now: number;
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pair-'));
+    now = Date.parse('2026-12-01T10:00:00Z');
+  });
+  afterEach(() => fs.rm(dir, {recursive: true, force: true}));
+  const create = (opts: ConstructorParameters<typeof PairingManager>[1] = {}) => new PairingManager(dir, {now: () => now, ...opts});
+  const wrongFor = (m: PairingManager) => (m.currentCode() === '000000' ? '111111' : '000000');
+
+  it('one code pairs one phone, even when sent several times at once', async () => {
+    const m = create();
+    await m.load();
+    const code = m.currentCode();
+    const results = await Promise.all(['a', 'b', 'c'].map(id => m.pair(code, id, id, `10.0.0.${id}`)));
+    expect(results.filter(r => 'token' in r)).toHaveLength(1);
+    expect(m.pairedDevices).toHaveLength(1);
+  });
+
+  it('guesses from many addresses together replace the code and pause pairing, longer each time', async () => {
+    const lockouts: number[] = [];
+    const m = create({onLockout: s => lockouts.push(s)});
+    await m.load();
+    const first = m.currentCode();
+    for (let i = 0; i < 10; i++) expect(await m.pair(wrongFor(m), 'x', 'x', `10.0.0.${i}`)).toEqual({error: 'invalid-code'});
+    expect(lockouts).toEqual([30]);
+    expect(m.currentCode()).not.toBe(first);
+    expect(await m.pair(m.currentCode(), 'me', 'me', '10.0.0.99')).toEqual({error: 'rate-limited'});
+    now += 30_000;
+    for (let i = 0; i < 10; i++) await m.pair(wrongFor(m), 'x', 'x', `10.0.1.${i}`);
+    expect(lockouts).toEqual([30, 60]);
+    now += 60_000;
+    expect(await m.pair(m.currentCode(), 'me', 'me', '10.0.0.99')).toHaveProperty('token'); // the real phone still gets in
+  });
+
+  it('forgets old failed attempts instead of remembering every address forever', async () => {
+    const m = create({maxFailuresPerCode: 1000});
+    await m.load();
+    for (let i = 0; i < 50; i++) await m.pair(wrongFor(m), 'x', 'x', `10.0.0.${i}`);
+    now += 60_000;
+    await m.pair(wrongFor(m), 'x', 'x', '10.0.1.1');
+    expect((m as unknown as {failures: Map<string, unknown>}).failures.size).toBe(1);
+  });
+
+  it('a removed phone is locked out, also when another process removed it', async () => {
+    const running = create();
+    await running.load();
+    const pair = async (id: string) => {
+      const r = await running.pair(running.currentCode(), id, id, '10.0.0.1');
+      if (!('token' in r)) throw new Error('not paired');
+      return r.token;
+    };
+    const [a, b] = [await pair('a'), await pair('b')];
+    expect(await running.verify(a)).toBe(true);
+    expect(await running.revokeToken(a)).toBe(true);
+    expect(await running.revokeToken(a)).toBe(false);
+    expect(await running.verify(a)).toBe(false);
+    expect(await running.verify(b)).toBe(true);
+
+    const cli = create(); // `pnpm devices remove 1` while the gateway runs
+    await cli.load();
+    await new Promise(r => setTimeout(r, 1100));
+    expect((await cli.revokeAt(0))?.deviceName).toBe('b');
+    expect(await cli.revokeAt(5)).toBeNull();
+    expect(await running.verify(b)).toBe(false);
   });
 });
 

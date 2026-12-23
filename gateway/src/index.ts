@@ -4,7 +4,9 @@
  * Bridges the phone to Ollama, ComfyUI and Apple Object Capture over the LAN,
  * and hosts the OTA bundles of the Profile and Gallery mini apps.
  */
+import fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import path from 'node:path';
 import {buildApp} from './app';
 import {PairingManager} from './auth';
 import {lanAddresses, loadConfig} from './config';
@@ -14,15 +16,20 @@ import {explainOllama, OllamaClient} from './services/ollama';
 import {ensureDir} from './util/fsx';
 
 async function main() {
+  // Photos, models and paired phones are yours alone: other accounts on this Mac can't read them.
+  process.umask(0o077);
   const config = loadConfig();
   await ensureDir(config.dataDir);
+  await fs.chmod(config.dataDir, 0o700).catch(() => undefined);
   const pairing = new PairingManager(config.dataDir, {
     onCode: code => console.log(`\n  🔑 Pairing code: ${code.slice(0, 3)} ${code.slice(3)}   (Profile → Your Mac → Pairing code)\n`),
+    onLockout: seconds =>
+      console.warn(`\n  ⚠️  Too many wrong pairing codes. If that wasn't you, someone on this Wi-Fi is guessing.\n      Pairing is paused for ${seconds < 60 ? `${seconds} seconds` : `${Math.round(seconds / 60)} min`}; phones already paired keep working.\n`),
   });
   await pairing.load();
 
   const engines = config.mock ? createMockEngines() : createRealEngines(config);
-  const {app} = await buildApp({
+  const {app, queue} = await buildApp({
     config,
     engines,
     pairing,
@@ -30,6 +37,12 @@ async function main() {
     modelViewerJs: createRequire(import.meta.url).resolve('@google/model-viewer/dist/model-viewer.min.js'),
   });
   await app.listen({host: config.host, port: config.port});
+  // Leftovers of uploads and builds cut off by a crash. After listen(): if another gateway
+  // already runs on this port, we never get here and its files stay untouched.
+  for (const dir of ['tmp', 'work']) {
+    await fs.rm(path.join(config.dataDir, dir), {recursive: true, force: true});
+    await ensureDir(path.join(config.dataDir, dir));
+  }
 
   const stopAdvertising = config.advertise ? advertise(config.name, config.port, config.version) : async () => {};
   console.log(`  ✅ ${config.name} ${config.mock ? '(MOCK services)' : ''}`);
@@ -49,6 +62,7 @@ async function main() {
 
   const shutdown = async () => {
     console.log('\n  Shutting down…');
+    queue.cancelAll(); // stop Object Capture / ComfyUI too, don't leave them running
     await stopAdvertising();
     await app.close();
     process.exit(0);

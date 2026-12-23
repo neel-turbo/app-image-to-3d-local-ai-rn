@@ -1,4 +1,17 @@
-import {MINI_APP_DEV_PORTS, MINI_APP_EXPOSED_MODULE, ROUTES, pickEntry, type MiniAppName, type OtaManifest, type OtaPlatform} from '@threed/contracts';
+import {
+  compareSemver,
+  MINI_APP_DEV_PORTS,
+  MINI_APP_EXPOSED_MODULE,
+  MINI_APP_MIN_VERSIONS,
+  parseSemver,
+  pickEntry,
+  ROUTES,
+  type MiniAppName,
+  type OtaEntry,
+  type OtaManifest,
+  type OtaManifestApp,
+  type OtaPlatform,
+} from '@threed/contracts';
 import {
   createAppAsyncThunk,
   otaSyncFinished,
@@ -22,6 +35,8 @@ export interface OtaControllerOptions {
   devHost?: string;
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   manifestTimeoutMs?: number;
+  /** Oldest mini app versions this shell runs (default: MINI_APP_MIN_VERSIONS). */
+  minVersions?: Partial<Record<string, string>>;
 }
 
 export type MiniAppModule = {default: React.ComponentType<Record<string, unknown>>};
@@ -37,6 +52,15 @@ export function devEntry(app: MiniAppName, platform: OtaPlatform, host = 'localh
 }
 
 /**
+ * Where a version lives on the Mac. Built here from the Mac's address and the
+ * version number; the address inside the manifest is ignored, so a manifest can
+ * choose between released versions but can't send the app anywhere else.
+ */
+export function bundleEntry(gatewayUrl: string, app: string, version: string, platform: OtaPlatform): string {
+  return `${gatewayUrl}${ROUTES.otaBundles}/${app}/${version}/${platform}/mf-manifest.json`;
+}
+
+/**
  * Owns the OTA lifecycle for mini apps:
  *  1. sync()      — fetch the manifest from the Mac gateway, choose a version per
  *                   app (skipping versions that already crashed on this device),
@@ -48,6 +72,22 @@ export function createOtaController(opts: OtaControllerOptions) {
   const fetchImpl = opts.fetch ?? ((input: string, init?: RequestInit) => fetch(input, init));
   const loading = new Map<string, Promise<MiniAppModule>>();
   let lastManifest: OtaManifest | null = null;
+  /** Mini apps the Mac only has in versions this shell refuses. */
+  let outdated: string[] = [];
+  const tooOld = (app: string) => `“${app}” on your Mac is too old for this app. Publish the current one there: pnpm release:miniapp ${app}`;
+  const minVersions: Partial<Record<string, string>> = opts.minVersions ?? MINI_APP_MIN_VERSIONS;
+
+  /** Old releases keep a valid signature forever, so the shell itself refuses the ones with known problems. */
+  const isAllowed = (app: string, version: unknown): version is string =>
+    typeof version === 'string' && !version.startsWith('v') && parseSemver(version) !== null && compareSemver(version, minVersions[app] ?? '0.0.0') >= 0;
+
+  const pick = (state: RootState, app: string, offered: OtaManifestApp): OtaEntry | null => {
+    const base = state.connection.gatewayUrl;
+    const versions = [offered, ...(Array.isArray(offered.fallbacks) ? offered.fallbacks : [])].filter(e => isAllowed(app, e?.version));
+    if (!base || !versions.length) return null;
+    const [first, ...fallbacks] = versions.map(e => ({version: e.version, entry: bundleEntry(base, app, e.version, opts.platform)}));
+    return pickEntry({name: app, ...first!, fallbacks}, state.ota.badVersions[app] ?? []);
+  };
 
   const register = (app: string, version: string, entry: string, dispatch: (a: unknown) => unknown) => {
     opts.runtime.registerRemotes([{name: app, entry}], {force: true});
@@ -64,7 +104,7 @@ export function createOtaController(opts: OtaControllerOptions) {
       const res = await fetchImpl(`${base}${ROUTES.otaManifest}?${query}`, {signal: controller.signal});
       if (!res.ok) throw new Error(`Manifest HTTP ${res.status}`);
       const manifest = (await res.json()) as OtaManifest;
-      if (manifest?.schema !== 1 || typeof manifest.apps !== 'object') throw new Error('Invalid OTA manifest');
+      if (manifest?.schema !== 1 || !manifest.apps || typeof manifest.apps !== 'object') throw new Error('Invalid OTA manifest');
       return manifest;
     } finally {
       clearTimeout(timer);
@@ -87,6 +127,7 @@ export function createOtaController(opts: OtaControllerOptions) {
   async function runSync(getState: () => RootState, dispatch: (a: any) => any): Promise<SyncResult> {
     dispatch(otaSyncStarted());
     const registered: Record<string, string> = {};
+    outdated = [];
     const at = () => new Date().toISOString();
 
     if (opts.useDevServers) {
@@ -104,13 +145,17 @@ export function createOtaController(opts: OtaControllerOptions) {
       for (const app of opts.apps) {
         const entry = manifest.apps[app];
         if (!entry) continue;
-        const chosen = pickEntry(entry, getState().ota.badVersions[app] ?? []);
-        if (!chosen) continue;
+        const chosen = pick(getState(), app, entry);
+        if (!chosen) {
+          if (!isAllowed(app, entry.version)) outdated.push(app);
+          continue;
+        }
         register(app, chosen.version, chosen.entry, dispatch);
         registered[app] = chosen.version;
       }
-      dispatch(otaSyncFinished({at: at()}));
-      return {source: 'manifest', registered};
+      const error = outdated.length ? outdated.map(tooOld).join('\n') : undefined;
+      dispatch(otaSyncFinished({at: at(), error}));
+      return error ? {source: 'manifest', registered, error} : {source: 'manifest', registered};
     } catch (e) {
       // Offline launch: reuse the last versions we registered (ScriptManager has
       // the signed bundles cached on disk), unless they are known-bad.
@@ -119,7 +164,7 @@ export function createOtaController(opts: OtaControllerOptions) {
       for (const app of opts.apps) {
         const saved = state.ota.apps[app];
         const bad = state.ota.badVersions[app] ?? [];
-        if (saved?.entry && saved.version && !bad.includes(saved.version)) {
+        if (saved?.entry && isAllowed(app, saved.version) && !bad.includes(saved.version)) {
           register(app, saved.version, saved.entry, dispatch);
           registered[app] = saved.version;
         }
@@ -146,7 +191,7 @@ export function createOtaController(opts: OtaControllerOptions) {
       loading.delete(app);
       const manifestApp = lastManifest?.apps[app];
       if (!manifestApp || opts.useDevServers) return false;
-      const next = pickEntry(manifestApp, getState().ota.badVersions[app] ?? []);
+      const next = pick(getState(), app, manifestApp);
       if (!next) return false;
       register(app, next.version, next.entry, dispatch);
       return true;
@@ -158,7 +203,9 @@ export function createOtaController(opts: OtaControllerOptions) {
     if (existing) return existing;
     // Opening a tab while the splash's OTA sync is still running: wait for it.
     if (!getState().ota.apps[app]?.entry && syncInFlight) await syncInFlight;
-    if (!getState().ota.apps[app]?.entry) throw new Error(`"${app}" is not available yet — connect to your Mac to download it.`);
+    if (!getState().ota.apps[app]?.entry) {
+      throw new Error(outdated.includes(app) ? tooOld(app) : `"${app}" is not available yet — connect to your Mac to download it.`);
+    }
     dispatch(remoteLoading({app}));
     const attempt = loadOnce(app)
       .catch(async firstError => {

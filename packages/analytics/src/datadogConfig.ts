@@ -7,6 +7,7 @@ export interface DatadogEnv {
   site?: string;
   service?: string;
   version?: string;
+  /** Leave out until the saved choice is known: Datadog then keeps events on the phone and sends none. */
   consent?: boolean;
 }
 
@@ -19,7 +20,7 @@ export function createDatadogConfiguration(cfg: DatadogEnv): DatadogProviderConf
   const configuration = new DatadogProviderConfiguration(
     cfg.clientToken,
     cfg.env ?? 'dev',
-    cfg.consent === false ? TrackingConsent.NOT_GRANTED : TrackingConsent.GRANTED,
+    cfg.consent === undefined ? TrackingConsent.PENDING : cfg.consent ? TrackingConsent.GRANTED : TrackingConsent.NOT_GRANTED,
     {
       site: cfg.site ?? 'US1',
       service: cfg.service ?? 'threed-mobile',

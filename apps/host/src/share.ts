@@ -27,9 +27,9 @@ const outcome = (r: {success?: boolean; dismissedAction?: boolean}): ShareOutcom
 export function createShareService(): SharePort {
   return {
     canShareFiles: true,
-    async shareFile({url, filename, mimeType, title, message}) {
+    async shareFile({url, headers, filename, mimeType, title, message}) {
       const path = await freshPath(filename);
-      const {promise} = downloadFile({fromUrl: url, toFile: path, connectionTimeout: 15_000, readTimeout: 120_000});
+      const {promise} = downloadFile({fromUrl: url, headers, toFile: path, connectionTimeout: 15_000, readTimeout: 120_000});
       const res = await promise;
       if (res.statusCode !== 200) {
         await unlink(path).catch(() => undefined);

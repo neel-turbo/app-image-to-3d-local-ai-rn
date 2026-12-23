@@ -46,6 +46,27 @@ describe('processShot (native analysis -> policy)', () => {
     expect(compare).toHaveBeenLastCalledWith(shots[0]!.metrics!.hash, shots[2]!.metrics!.hash);
   });
 
+  it('4 photos: quarter turns are accepted without asking for one in between', async () => {
+    const math = createFakeMath({compareShots: () => ({distance: 38, advice: 'too-far'})});
+    const store = createTestStore({services: createTestServices({math})});
+    store.dispatch(captureModeChanged('multi-view'));
+    for (const [i, heading] of [0, 270, 180, 90].entries()) await store.dispatch(processShot({path: `/shots/${i}.jpg`, pose: {heading, pitch: 0, session: 1}}));
+    expect(store.getState().capture.shots.map(s => s.feedback)).toEqual(Array(4).fill('Great shot.'));
+  });
+
+  it('photo set: compares with the nearest photo by angle and reports gaps', async () => {
+    const math = createFakeMath();
+    const compare = jest.spyOn(math, 'compareShots');
+    const store = createTestStore({services: createTestServices({math})});
+    const shootAt = (path: string, heading: number, pitch = 0) => store.dispatch(processShot({path, pose: {heading, pitch, session: 1}})).unwrap();
+    const first = await shootAt('/shots/1.jpg', 0);
+    await shootAt('/shots/2.jpg', 30);
+    const nextRing = await shootAt('/shots/3.jpg', 0, -40);
+    expect(compare).toHaveBeenLastCalledWith(first.metrics!.hash, nextRing.metrics!.hash);
+    expect(nextRing.status).toBe('accepted');
+    expect(await shootAt('/shots/4.jpg', 110)).toMatchObject({status: 'warning', feedback: '80° from the nearest photo — take one in between for overlap.'});
+  });
+
   it('keeps going when hashing fails', async () => {
     const math = createFakeMath({sha256File: jest.fn(async () => Promise.reject(new Error('io')))});
     const store = createTestStore({services: createTestServices({math})});

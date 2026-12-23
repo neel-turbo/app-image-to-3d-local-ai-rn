@@ -84,7 +84,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
   const quality = qualityFor(num(env.THREED_MEMORY_GB, 1, 4096) ?? Math.round(os.totalmem() / 2 ** 30));
   return {
     name: env.THREED_GATEWAY_NAME ?? `ThreeD on ${os.hostname().replace(/\.local$/, '')}`,
-    version: '1.0.0',
+    version: '1.1.0',
     host: env.THREED_HOST ?? '0.0.0.0',
     port: Number(env.THREED_PORT ?? GATEWAY_DEFAULT_PORT),
     dataDir: env.THREED_DATA_DIR ?? path.join(os.homedir(), 'ThreeD'),

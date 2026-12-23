@@ -17,6 +17,11 @@ export interface ResourceArbiter {
   afterJob(kind: JobKind): Promise<void>;
 }
 
+/** Builds waiting behind the running one. More than this is a mistake or abuse, not a plan. */
+export const MAX_PENDING_JOBS = 10;
+/** Finished jobs kept for `GET /jobs/:id` (a phone that reconnects), so the list can't grow forever. */
+const MAX_FINISHED_JOBS = 100;
+
 /**
  * Serial job queue. On an 8 GB M1 the photogrammetry engine, a Hunyuan3D
  * diffusion model and an Ollama vision model cannot share unified memory, so
@@ -29,6 +34,11 @@ export class JobQueue extends EventEmitter {
 
   constructor(private readonly arbiter: ResourceArbiter = {beforeJob: async () => {}, afterJob: async () => {}}) {
     super();
+  }
+
+  /** True when another build should wait before being queued. */
+  get full(): boolean {
+    return this.pending.length >= MAX_PENDING_JOBS;
   }
 
   get busy(): boolean {
@@ -65,6 +75,17 @@ export class JobQueue extends EventEmitter {
     this.update(id, {state: 'cancelled', stage: 'Cancelled'});
     this.refreshQueuePositions();
     return true;
+  }
+
+  /** Cancels everything (Ctrl-C): the running engine gets its abort signal instead of being orphaned. */
+  cancelAll(): void {
+    for (const p of [...this.pending]) this.cancel(p.id);
+    if (this.running) this.cancel(this.running.id);
+  }
+
+  private forgetOldJobs() {
+    const finished = [...this.jobs.values()].filter(j => j.state === 'succeeded' || j.state === 'failed' || j.state === 'cancelled');
+    for (const job of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED_JOBS))) this.jobs.delete(job.jobId);
   }
 
   /** Resolves when nothing is queued or running (tests, graceful shutdown). */
@@ -121,6 +142,7 @@ export class JobQueue extends EventEmitter {
     } finally {
       await this.arbiter.afterJob(job.kind).catch(() => {});
       this.running = null;
+      this.forgetOldJobs();
       this.refreshQueuePositions();
       void this.pump();
     }

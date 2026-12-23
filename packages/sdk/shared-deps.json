@@ -41,6 +41,9 @@
   "react-native-nitro-image": {
     "version": "0.15.2"
   },
+  "react-native-keychain": {
+    "version": "11.0.0"
+  },
   "react-native-zeroconf": {
     "version": "0.17.6"
   },

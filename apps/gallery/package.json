@@ -1,6 +1,6 @@
 {
   "name": "@threed/gallery",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "3D Gallery mini app: every model built on your Mac, with an in-app 3D/AR viewer.",
   "scripts": {
@@ -60,6 +60,6 @@
   "threed": {
     "miniApp": true,
     "devPort": 9002,
-    "minHostVersion": "1.0.0"
+    "minHostVersion": "1.2.0"
   }
 }

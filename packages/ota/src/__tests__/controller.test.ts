@@ -1,7 +1,9 @@
 import type {OtaManifest} from '@threed/contracts';
 import {stateHydrated} from '@threed/store';
 import {createTestStore} from '@test/utils';
-import {createOtaController, devEntry, type FederationRuntime} from '..';
+import {bundleEntry, createOtaController, devEntry, type FederationRuntime} from '..';
+
+const MAC = 'http://192.168.1.20:8787'; // the paired gateway in createTestStore
 
 const manifest: OtaManifest = {
   schema: 1,
@@ -15,7 +17,7 @@ const manifest: OtaManifest = {
       entry: 'http://mac:8787/ota/bundles/profile/1.2.0/ios/mf-manifest.json',
       fallbacks: [{version: '1.1.0', entry: 'http://mac:8787/ota/bundles/profile/1.1.0/ios/mf-manifest.json'}],
     },
-    gallery: {name: 'gallery', version: '1.0.0', entry: 'http://mac:8787/ota/bundles/gallery/1.0.0/ios/mf-manifest.json', fallbacks: []},
+    gallery: {name: 'gallery', version: '1.2.0', entry: 'http://mac:8787/ota/bundles/gallery/1.2.0/ios/mf-manifest.json', fallbacks: []},
   },
 };
 
@@ -47,8 +49,8 @@ describe('OTA sync', () => {
     const {ota, store, rt, fetch} = setup();
     const result = await store.dispatch(ota.sync()).unwrap();
     expect(fetch.mock.calls[0]![0]).toBe('http://192.168.1.20:8787/ota/v1/manifest?platform=ios&host=1.0.0&device=device-1');
-    expect(result).toEqual({source: 'manifest', registered: {profile: '1.2.0', gallery: '1.0.0'}});
-    expect(rt.registerRemotes).toHaveBeenCalledWith([{name: 'profile', entry: manifest.apps.profile!.entry}], {force: true});
+    expect(result).toEqual({source: 'manifest', registered: {profile: '1.2.0', gallery: '1.2.0'}});
+    expect(rt.registerRemotes).toHaveBeenCalledWith([{name: 'profile', entry: `${MAC}/ota/bundles/profile/1.2.0/ios/mf-manifest.json`}], {force: true});
     expect(store.getState().ota.apps.profile).toMatchObject({version: '1.2.0', status: 'ready'});
     expect(store.getState().ota.lastSyncError).toBeNull();
   });
@@ -68,6 +70,38 @@ describe('OTA sync', () => {
     expect(result).toMatchObject({source: 'cache', registered: {profile: '1.1.0'}, error: 'Network request failed'});
     expect(rt.registerRemotes).toHaveBeenCalledWith([{name: 'profile', entry: 'cached-entry'}], {force: true});
     expect(store.getState().ota.lastSyncError).toBe('Network request failed');
+  });
+
+  it('a manifest cannot send the app to another address', async () => {
+    const hostile = {...manifest, apps: {profile: {name: 'profile', version: '9.0.0', entry: 'http://evil.example/mf-manifest.json', fallbacks: [{version: '1.1.0', entry: 'file:///sdcard/x'}]}}};
+    const {ota, store, rt} = setup({fetch: okFetch(hostile)});
+    await store.dispatch(ota.sync());
+    expect(rt.registerRemotes.mock.calls.map(c => c[0][0]!.entry)).toEqual([`${MAC}/ota/bundles/profile/9.0.0/ios/mf-manifest.json`]);
+  });
+
+  it.each([['../../x'], ['1.0.0/../../evil'], ['v1.3.0'], [''], [undefined], [{}]])('refuses the version %p', async version => {
+    const {ota, store, rt} = setup({fetch: okFetch({...manifest, apps: {profile: {name: 'profile', version, entry: 'x', fallbacks: []}}})});
+    await store.dispatch(ota.sync());
+    expect(rt.registerRemotes).not.toHaveBeenCalled();
+  });
+
+  it('refuses signed but outdated releases, as fallback and offline too, and says what to do', async () => {
+    const old = {name: 'gallery', version: '1.1.0', entry: 'x', fallbacks: [{version: '1.0.0', entry: 'x'}]};
+    const {ota, store, rt} = setup({fetch: okFetch({...manifest, apps: {...manifest.apps, gallery: old}})});
+    const result = await store.dispatch(ota.sync()).unwrap();
+    expect(result.registered).toEqual({profile: '1.2.0'});
+    expect(rt.registerRemotes).toHaveBeenCalledTimes(1);
+    await expect(store.dispatch(ota.load('gallery')).unwrap()).rejects.toMatchObject({message: expect.stringContaining('pnpm release:miniapp gallery')});
+
+    const offline = setup({fetch: jest.fn(async () => Promise.reject(new Error('offline')))});
+    offline.store.dispatch(stateHydrated({ota: {apps: {gallery: {version: '1.1.0', entry: 'cached'}}}}));
+    expect((await offline.store.dispatch(offline.ota.sync()).unwrap()).registered).toEqual({});
+
+    // The newest version fails on this phone: an outdated fallback is still not an option.
+    const rolled = setup({fetch: okFetch({...manifest, apps: {gallery: {...manifest.apps.gallery!, fallbacks: [{version: '1.1.0', entry: 'x'}]}}}), runtime: {loadRemote: jest.fn().mockRejectedValue(new Error('crash'))}});
+    await rolled.store.dispatch(rolled.ota.sync());
+    await expect(rolled.store.dispatch(rolled.ota.load('gallery')).unwrap()).rejects.toMatchObject({message: 'crash'});
+    expect(rolled.rt.registerRemotes).toHaveBeenCalledTimes(1);
   });
 
   it('rejects malformed manifests', async () => {
@@ -97,7 +131,7 @@ describe('OTA load + automatic rollback', () => {
     expect(mod.default).toBe(Component);
     expect(store.getState().ota.badVersions.profile).toEqual(['1.2.0']);
     expect(store.getState().ota.apps.profile).toMatchObject({version: '1.1.0', status: 'loaded'});
-    expect(rt.registerRemotes).toHaveBeenLastCalledWith([{name: 'profile', entry: manifest.apps.profile!.fallbacks[0]!.entry}], {force: true});
+    expect(rt.registerRemotes).toHaveBeenLastCalledWith([{name: 'profile', entry: bundleEntry(MAC, 'profile', '1.1.0', 'ios')}], {force: true});
   });
 
   it('gives up when no fallback is left', async () => {

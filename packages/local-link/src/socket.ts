@@ -3,12 +3,19 @@ import type {GatewayEvent} from '@threed/contracts';
 export interface SocketLike {
   onopen: ((ev?: unknown) => void) | null;
   onmessage: ((ev: {data: unknown}) => void) | null;
-  onclose: ((ev?: unknown) => void) | null;
+  onclose: ((ev?: {code?: number}) => void) | null;
   onerror: ((ev?: unknown) => void) | null;
   close(): void;
 }
 
-export type SocketFactory = (url: string) => SocketLike;
+export type SocketFactory = (url: string, headers: Record<string, string>) => SocketLike;
+
+/** React Native's WebSocket takes headers as a third argument, so the token needn't be in the address. */
+const nativeSocket: SocketFactory = (url, headers) =>
+  new (WebSocket as unknown as new (u: string, protocols: undefined, options: {headers: Record<string, string>}) => SocketLike)(url, undefined, {headers});
+
+/** Close code the Mac uses when this phone was removed. */
+const UNPAIRED = 4401;
 
 export interface BackoffOptions {
   initialMs?: number;
@@ -29,8 +36,8 @@ export function backoffDelay(attempt: number, {initialMs = 1000, maxMs = 30_000,
 export function subscribeEvents(
   url: string,
   onEvent: (event: GatewayEvent) => void,
-  createSocket: SocketFactory = u => new WebSocket(u) as unknown as SocketLike,
-  backoff: BackoffOptions = {},
+  createSocket: SocketFactory = nativeSocket,
+  {headers = {}, ...backoff}: BackoffOptions & {headers?: Record<string, string>} = {},
 ): () => void {
   let socket: SocketLike | null = null;
   let attempt = 0;
@@ -39,7 +46,7 @@ export function subscribeEvents(
 
   const connect = () => {
     if (closed) return;
-    socket = createSocket(url);
+    socket = createSocket(url, headers);
     socket.onopen = () => {
       attempt = 0;
     };
@@ -53,8 +60,13 @@ export function subscribeEvents(
       }
     };
     socket.onerror = () => {};
-    socket.onclose = () => {
+    socket.onclose = ev => {
       if (closed) return;
+      if (ev?.code === UNPAIRED) {
+        closed = true; // knocking again won't help
+        onEvent({type: 'unpaired'});
+        return;
+      }
       timer = setTimeout(connect, backoffDelay(attempt++, backoff));
     };
   };

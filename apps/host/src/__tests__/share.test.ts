@@ -12,10 +12,10 @@ describe('share service (system share sheet)', () => {
   it('downloads the model into the app cache, then shares that file', async () => {
     (fs.exists as jest.Mock).mockResolvedValueOnce(true);
     (fs.readDir as jest.Mock).mockResolvedValueOnce([{path: '/cache/share/old.glb'}]);
-    const result = await createShareService().shareFile({url: 'http://mac:8787/api/v1/models/m1/files/glb?token=t', filename: 'Mug.glb', mimeType: 'model/gltf-binary', title: 'Mug — 3D model'});
+    const result = await createShareService().shareFile({url: 'http://mac:8787/api/v1/models/m1/files/glb', headers: {authorization: 'Bearer t'}, filename: 'Mug.glb', mimeType: 'model/gltf-binary', title: 'Mug — 3D model'});
     expect(result).toBe('shared');
     expect(fs.unlink).toHaveBeenCalledWith('/cache/share/old.glb'); // the cache doesn't grow
-    expect(fs.downloadFile).toHaveBeenCalledWith(expect.objectContaining({fromUrl: 'http://mac:8787/api/v1/models/m1/files/glb?token=t', toFile: '/cache/share/Mug.glb'}));
+    expect(fs.downloadFile).toHaveBeenCalledWith(expect.objectContaining({fromUrl: 'http://mac:8787/api/v1/models/m1/files/glb', headers: {authorization: 'Bearer t'}, toFile: '/cache/share/Mug.glb'}));
     expect(open).toHaveBeenCalledWith(expect.objectContaining({url: 'file:///cache/share/Mug.glb', filename: 'Mug.glb', title: 'Mug — 3D model', failOnCancel: false}));
     expect(open.mock.calls[0][0].type).toBe(Platform.OS === 'android' ? 'application/octet-stream' : 'model/gltf-binary');
   });

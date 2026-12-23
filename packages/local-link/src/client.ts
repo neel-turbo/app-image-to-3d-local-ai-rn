@@ -1,5 +1,6 @@
-import {ROUTES, type AssistResponse, type BuildRequest, type BuildResponse, type CaptureMode, type CreateCaptureResponse, type GatewayEvent, type HealthResponse, type JobStatus, type ModelListResponse, type ModelSummary, type PairResponse, type ShareLinkResponse, type UploadPhotoResponse} from '@threed/contracts';
+import {AUTH_HEADER, ROUTES, type AssistResponse, type BuildRequest, type BuildResponse, type CaptureMode, type CreateCaptureResponse, type FileTicketResponse, type GatewayEvent, type HealthResponse, type JobStatus, type ModelListResponse, type ModelSummary, type PairResponse, type ShareLinkResponse, type UploadPhotoResponse} from '@threed/contracts';
 import type {GatewayPort, GatewayTarget} from '@threed/store';
+import {GatewayError} from './errors';
 import {request, type FetchLike} from './http';
 import {subscribeEvents, type SocketFactory} from './socket';
 
@@ -21,7 +22,7 @@ const toFileUri = (path: string) => (path.startsWith('file://') ? path : `file:/
 export function createGatewayClient(options: GatewayClientOptions = {}): GatewayPort {
   const fetchImpl: FetchLike = options.fetch ?? ((input, init) => fetch(input, init));
   const url = (t: GatewayTarget, path: string) => `${t.baseUrl}${path}`;
-  const tokenParam = (t: GatewayTarget) => (t.token ? `?token=${encodeURIComponent(t.token)}` : '');
+  const authHeaders = (t: GatewayTarget): Record<string, string> => (t.token ? {[AUTH_HEADER]: `Bearer ${t.token}`} : {});
   const appendPhoto = (form: FormData, path: string, name: string) => {
     const inline = options.inlinePhoto?.(path);
     if (inline) form.append('photo_b64', inline);
@@ -34,6 +35,22 @@ export function createGatewayClient(options: GatewayClientOptions = {}): Gateway
 
     pair: (t, code, deviceName, deviceId) =>
       request<PairResponse>(fetchImpl, url(t, ROUTES.pair), {method: 'POST', json: {code, deviceName, deviceId}}),
+
+    async checkPairing(t) {
+      try {
+        await request<unknown>(fetchImpl, url(t, ROUTES.pair), {token: t.token, timeoutMs: 3000});
+        return true;
+      } catch (e) {
+        if (e instanceof GatewayError && e.status === 401) return false;
+        // A gateway from before 1.1 has no such route (404): assume nothing changed.
+        if (e instanceof GatewayError && e.status !== null) return true;
+        throw e;
+      }
+    },
+
+    async unpair(t) {
+      await request<unknown>(fetchImpl, url(t, ROUTES.pair), {method: 'DELETE', token: t.token, timeoutMs: 4000});
+    },
 
     async createCapture(t, mode: CaptureMode, title) {
       return request<CreateCaptureResponse>(fetchImpl, url(t, ROUTES.captures), {
@@ -68,7 +85,7 @@ export function createGatewayClient(options: GatewayClientOptions = {}): Gateway
     getJob: (t, jobId) => request<JobStatus>(fetchImpl, url(t, ROUTES.job(jobId)), {token: t.token}),
 
     subscribe: (t, onEvent: (event: GatewayEvent) => void) =>
-      subscribeEvents(`${t.baseUrl.replace(/^http/, 'ws')}${ROUTES.jobsSocket}${tokenParam(t)}`, onEvent, options.createSocket),
+      subscribeEvents(`${t.baseUrl.replace(/^http/, 'ws')}${ROUTES.jobsSocket}`, onEvent, options.createSocket, {headers: authHeaders(t)}),
 
     async listModels(t): Promise<ModelSummary[]> {
       const res = await request<ModelListResponse>(fetchImpl, url(t, ROUTES.models), {token: t.token});
@@ -106,7 +123,15 @@ export function createGatewayClient(options: GatewayClientOptions = {}): Gateway
       await request<unknown>(fetchImpl, url(t, ROUTES.modelShares(modelId)), {method: 'DELETE', token: t.token});
     },
 
-    viewerUrl: (t, modelId) => `${url(t, ROUTES.viewer(modelId))}${tokenParam(t)}`,
-    fileUrl: (t, modelId, kind) => `${url(t, ROUTES.modelFile(modelId, kind))}${tokenParam(t)}`,
+    fileSource: (t, modelId, kind) => ({uri: url(t, ROUTES.modelFile(modelId, kind)), headers: authHeaders(t)}),
+
+    async modelLinks(t, modelId) {
+      const {ticket} = await request<FileTicketResponse>(fetchImpl, url(t, ROUTES.modelTicket(modelId)), {token: t.token});
+      const query = `?ticket=${encodeURIComponent(ticket)}`;
+      return {
+        viewer: `${url(t, ROUTES.viewer(modelId))}${query}`,
+        file: kind => `${url(t, ROUTES.modelFile(modelId, kind))}${query}`,
+      };
+    },
   };
 }
