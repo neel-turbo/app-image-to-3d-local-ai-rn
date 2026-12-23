@@ -14,6 +14,7 @@ export const PAIRING_CODE_LENGTH = 6;
 
 export const ROUTES = {
   health: '/health',
+  /** POST: pair with the code on the Mac's screen · DELETE: unpair this phone. */
   pair: `${API_PREFIX}/pair`,
   captures: `${API_PREFIX}/captures`,
   capturePhotos: (captureId: string) => `${API_PREFIX}/captures/${encodeURIComponent(captureId)}/photos`,
@@ -24,6 +25,8 @@ export const ROUTES = {
   model: (modelId: string) => `${API_PREFIX}/models/${encodeURIComponent(modelId)}`,
   modelFile: (modelId: string, file: ModelFileKind) =>
     `${API_PREFIX}/models/${encodeURIComponent(modelId)}/files/${file}`,
+  /** GET: a short-lived ticket for this model's files, safe to put in an address (see FileTicketResponse). */
+  modelTicket: (modelId: string) => `${API_PREFIX}/models/${encodeURIComponent(modelId)}/ticket`,
   viewer: (modelId: string) => `/viewer/${encodeURIComponent(modelId)}`,
   /** POST: create a view-only link · DELETE: revoke all links (paired device only). */
   modelShares: (modelId: string) => `${API_PREFIX}/models/${encodeURIComponent(modelId)}/shares`,
@@ -214,6 +217,16 @@ export interface ShareLinkResponse {
   shareId: string;
   /** Path on the gateway, e.g. /s/<id>; the phone prefixes its gateway URL. */
   path: string;
+  expiresAt: string;
+}
+
+/**
+ * GET /models/:id/ticket → goes into file addresses as `?ticket=`. Opens the
+ * files of this one model, read-only, for one to two hours. Addresses handed to
+ * other apps (Google's Scene Viewer, Quick Look) carry this, never the token.
+ */
+export interface FileTicketResponse {
+  ticket: string;
   expiresAt: string;
 }
 

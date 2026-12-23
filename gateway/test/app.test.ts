@@ -100,7 +100,8 @@ describe('photogrammetry flow (phone -> Mac -> gallery)', () => {
     const viewer = await (await fetch(`${gw.base}/viewer/${done.modelId}?token=${token}`)).text();
     expect(viewer).toContain('<model-viewer');
     // The file's hash is in the URL, so a re-processed model is never served from a stale cache.
-    expect(viewer).toContain(`/files/glb?v=${models[0]!.files.glb!.sha256.slice(0, 12)}&amp;token=${token}`);
+    expect(viewer).toContain(`/files/glb?v=${models[0]!.files.glb!.sha256.slice(0, 12)}&amp;ticket=`);
+    expect(viewer).not.toContain(token);
     expect(viewer).not.toContain('.bar,.hint{display:none}');
     expect(await (await fetch(`${gw.base}/viewer/${done.modelId}?token=${token}&embed=1`)).text()).toContain('.bar,.hint{display:none}');
     const js = await fetch(`${gw.base}/static/model-viewer.min.js`);

@@ -14,6 +14,7 @@
     "start:gallery": "pnpm --filter @threed/gallery start",
     "gateway": "pnpm --filter @threed/gateway dev",
     "gateway:mock": "pnpm --filter @threed/gateway start:mock",
+    "devices": "pnpm -s --filter @threed/gateway run devices",
     "check-setup": "pnpm -s --filter @threed/gateway run check-setup",
     "android": "pnpm --filter @threed/host android",
     "ios": "pnpm --filter @threed/host ios",

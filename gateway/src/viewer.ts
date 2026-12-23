@@ -26,6 +26,24 @@ const DEFAULT_ORBIT = '35deg 70deg 105%';
  */
 
 /**
+ * What the 3D page may do: run our two scripts, load this gateway's files, and
+ * nothing else. No other site can be contacted, even if a model file asks for it.
+ * (blob:/data: are model-viewer's own textures, workers and snapshots.)
+ */
+export const viewerCsp = (nonce: string) =>
+  [
+    "default-src 'none'",
+    `script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval'`,
+    "style-src 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "connect-src 'self' data: blob:",
+    'worker-src blob:',
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+
+/**
  * Page rendered inside the Gallery mini app's WebView (and in any browser via a
  * shared link): Google <model-viewer> served locally from the gateway (works with
  * no internet), free orbit over the full sphere (top and underneath included),
@@ -37,7 +55,7 @@ const DEFAULT_ORBIT = '35deg 70deg 105%';
  * back with `ReactNativeWebView.postMessage` (ready / progress / error /
  * interaction / autorotate).
  */
-export function viewerHtml(opts: {title: string; glbUrl: string; usdzUrl?: string | null; embed?: boolean}): string {
+export function viewerHtml(opts: {title: string; glbUrl: string; usdzUrl?: string | null; embed?: boolean; nonce?: string}): string {
   const buttons = (Object.keys(VIEW_PRESETS) as ViewPreset[])
     .concat('reset')
     .map(v => `<button type="button" data-view="${v}">${v === 'three-quarter' ? '3/4' : v[0]!.toUpperCase() + v.slice(1)}</button>`)
@@ -68,7 +86,7 @@ export function viewerHtml(opts: {title: string; glbUrl: string; usdzUrl?: strin
   ar ar-modes="scene-viewer quick-look"></model-viewer>
 <div class="bar" role="toolbar" aria-label="Camera views">${buttons}<button type="button" id="spin" aria-pressed="true">Auto-rotate</button><a class="dl" href="${escapeHtml(opts.glbUrl)}" download>Download .glb</a></div>
 <div class="hint">Drag to orbit in any direction · pinch to zoom · two fingers to move</div>
-<script>
+<script nonce="${opts.nonce ?? ''}">
 (function () {
   var PRESETS = ${JSON.stringify(VIEW_PRESETS)};
   var DEFAULT_ORBIT = ${JSON.stringify(DEFAULT_ORBIT)};
